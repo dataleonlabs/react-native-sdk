@@ -1,172 +1,333 @@
 # @dataleon/react-native-sdk
 
-React Native SDK to integrate Dataleon verification via WebView.
+Native React Native SDK to integrate Dataleon identity verification (KYC) into your application.
 
-## Permissions Setup (Camera & Microphone)
+The SDK provides a complete document capture and selfie flow with automatic camera detection, visual guides, and image upload to the Dataleon API.
 
-### 1️⃣ React Native – Camera and Microphone Permissions
+---
 
-#### 🔹 Android
+## Table of Contents
 
-In `android/app/src/main/AndroidManifest.xml`, add the following permissions **above** the `<application>` tag:
+1. [Prerequisites](#prerequisites)
+2. [Installation](#installation)
+3. [Android Setup](#android-setup)
+4. [iOS Setup](#ios-setup)
+5. [Quick Start](#quick-start)
+6. [Modal Usage](#modal-usage)
+7. [API Reference](#api-reference)
+8. [Handling Results](#handling-results)
+9. [Expo Projects](#expo-projects)
+10. [Troubleshooting](#troubleshooting)
 
-```xml
-<uses-permission android:name="android.permission.CAMERA" />
-<uses-permission android:name="android.permission.RECORD_AUDIO"/>
-<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
-<uses-permission android:name="android.permission.INTERNET"/>
+---
+
+## Prerequisites
+
+- React Native **>= 0.68**
+- React **>= 17**
+- Android SDK **>= 21** (Android 5.0)
+- iOS **>= 13** (if supporting iOS)
+
+---
+
+## Installation
+
+```bash
+npm install @dataleon/react-native-sdk@2.0.0-beta
 ```
 
-⚠️ **Important:** For Android 6+ (API 23+), you must request runtime permissions from React Native:
+All required dependencies are included in the SDK.
 
-```js
-import { PermissionsAndroid, Platform } from 'react-native';
+If you want to pin this release explicitly in package.json:
 
-async function requestCameraPermissions() {
-  if (Platform.OS === 'android') {
-    const granted = await PermissionsAndroid.requestMultiple([
-      PermissionsAndroid.PERMISSIONS.CAMERA,
-      PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
-    ]);
-    return (
-      granted['android.permission.CAMERA'] === PermissionsAndroid.RESULTS.GRANTED &&
-      granted['android.permission.RECORD_AUDIO'] === PermissionsAndroid.RESULTS.GRANTED
-    );
+```json
+{
+  "dependencies": {
+    "@dataleon/react-native-sdk": "2.0.0-beta"
   }
-  return true;
 }
 ```
 
-#### 🔹 iOS
+> **Expo?** If your project uses Expo, the SDK automatically detects `expo-camera` and uses it. See the [Expo Projects](#expo-projects) section.
+
+---
+
+## Android Setup
+
+### Step 1 — Permissions in AndroidManifest.xml
+
+In `android/app/src/main/AndroidManifest.xml`, add above `<application>`:
+
+```xml
+<uses-permission android:name="android.permission.CAMERA" />
+<uses-permission android:name="android.permission.INTERNET" />
+```
+
+### Step 2 — Animated GIF Support
+
+The SDK uses animated GIFs in the camera permission screen. Bare React Native does not support them by default.
+
+In `android/app/build.gradle`, add to the `dependencies` block:
+
+```gradle
+dependencies {
+    // ... your existing dependencies
+
+    // Animated GIF support (required by the Dataleon SDK)
+    implementation("com.facebook.fresco:animated-gif:3.6.0")
+}
+```
+
+### Step 3 — Sync the project
+
+```bash
+cd android && ./gradlew clean
+```
+
+---
+
+## iOS Setup
+
+### Step 1 — Permissions in Info.plist
 
 In `ios/YourApp/Info.plist`, add:
 
 ```xml
 <key>NSCameraUsageDescription</key>
-<string>The camera is required for identity verification</string>
-<key>NSMicrophoneUsageDescription</key>
-<string>The microphone may be used for video verification</string>
-<key>NSPhotoLibraryUsageDescription</key>
-<string>Access to the gallery for some documents (optional)</string>
-<key>NSAppTransportSecurity</key>
-<dict>
-  <key>NSAllowsArbitraryLoads</key>
-  <true/>
-</dict>
+<string>Camera access is required for identity verification</string>
 ```
 
-iOS automatically handles permission prompts when the WebView or SDK tries to use the camera or microphone.
-
-
-## Installation
+### Step 2 — Install pods
 
 ```bash
-npm install @dataleon/react-native-sdk react-native-webview
+cd ios && pod install
 ```
 
-## Usage
+---
 
-### 1. Add the Modal Host to your App
+## Quick Start
 
-Place the `DataleonModalHost` component once at the root of your app (for example, in `App.js`):
+### Step 1 — Create the configuration
 
 ```jsx
-import React from 'react';
-import { DataleonModalHost } from '@dataleon/react-native-sdk';
+import { DataleonConfig } from '@dataleon/react-native-sdk';
+
+const config = new DataleonConfig({
+  sessionId: 'YOUR_SESSION_ID',   // provided by the Dataleon API
+  apiKey: 'YOUR_API_KEY',         // your API key
+});
+```
+
+### Step 2 — Display the verification flow
+
+```jsx
+import React, { useState } from 'react';
+import { View, Button, Alert } from 'react-native';
+import {
+  DataleonConfig,
+  DataleonStatus,
+  DataleonFlowScreen,
+} from '@dataleon/react-native-sdk';
 
 export default function App() {
+  const [showFlow, setShowFlow] = useState(false);
+
+  const config = new DataleonConfig({
+    sessionId: 'YOUR_SESSION_ID',
+    apiKey: 'YOUR_API_KEY',
+  });
+
+  const handleResult = (result) => {
+    setShowFlow(false);
+
+    switch (result.status) {
+      case DataleonStatus.finished:
+        Alert.alert('Success', 'Verification completed');
+        break;
+      case DataleonStatus.canceled:
+        Alert.alert('Canceled', 'Verification canceled by user');
+        break;
+      case DataleonStatus.failed:
+        Alert.alert('Failed', result.error ?? 'Verification failed');
+        break;
+      case DataleonStatus.error:
+        Alert.alert('Error', result.error ?? 'An error occurred');
+        break;
+    }
+  };
+
+  if (showFlow) {
+    return (
+      <DataleonFlowScreen
+        config={config}
+        onResult={handleResult}
+        onClose={() => setShowFlow(false)}
+      />
+    );
+  }
+
   return (
-    <>
-      {/* ...your app content... */}
-      <DataleonModalHost />
-    </>
+    <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
+      <Button title="Start verification" onPress={() => setShowFlow(true)} />
+    </View>
   );
 }
 ```
 
-### 2. Launch the Verification Modal
+> The SDK automatically handles camera permissions, document type selection, front/back capture, and selfie.
 
-Call the `DataleonSDK.launch` method where you want to start the verification process (for example, on a button press):
+---
+
+## Modal Usage
+
+To display the flow inside a React Native Modal:
 
 ```jsx
-import { DataleonSDK } from '@dataleon/react-native-sdk';
+import React, { useState } from 'react';
+import { View, Button, Modal } from 'react-native';
+import {
+  DataleonConfig,
+  DataleonStatus,
+  DataleonFlowScreen,
+} from '@dataleon/react-native-sdk';
 
-const startVerification = () => {
-  DataleonSDK.launch({
-    sessionUrl: 'https://your-session-url',
-    onResult: ({ status }) => {
-      if (status === DataleonSDK.statusDone) {
-        // Success
-      } else if (status === DataleonSDK.statusCanceled) {
-        // Canceled by user
-      } else if (status === DataleonSDK.statusError) {
-        // Error occurred
-      } else if (status === DataleonSDK.statusFailed) {
-        // Verification failed
-      } else if (status === DataleonSDK.statusStarted) {
-        // Verification started
-      }
-    }
+export default function App() {
+  const [visible, setVisible] = useState(false);
+
+  const config = new DataleonConfig({
+    sessionId: 'YOUR_SESSION_ID',
+    apiKey: 'YOUR_API_KEY',
   });
-};
+
+  return (
+    <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
+      <Button title="Verify my identity" onPress={() => setVisible(true)} />
+
+      <Modal visible={visible} animationType="slide">
+        <DataleonFlowScreen
+          config={config}
+          onResult={(result) => {
+            console.log('Result:', result.status);
+            setVisible(false);
+          }}
+          onClose={() => setVisible(false)}
+        />
+      </Modal>
+    </View>
+  );
+}
 ```
 
-### 3. (Optional) Use the WebView Directly
+---
 
-You can also use the `DataleonWebView` component directly if you want to manage the modal yourself:
+## API Reference
 
-```jsx
-import { DataleonWebView } from '@dataleon/react-native-sdk';
+### `DataleonConfig`
 
+| Parameter   | Type     | Required | Description                              |
+|-------------|----------|----------|------------------------------------------|
+| `sessionId` | `string` | ✅       | Session ID provided by the Dataleon API  |
+| `apiKey`    | `string` | ✅       | Your Dataleon API key                    |
+
+### `DataleonFlowScreen`
+
+Main SDK component. Displays the full verification flow.
+
+| Prop              | Type                     | Required | Description                                         |
+|-------------------|--------------------------|----------|-----------------------------------------------------|
+| `config`          | `DataleonConfig`         | ✅       | Session configuration                               |
+| `onResult`        | `function`               | ❌       | Callback called with the verification result        |
+| `onClose`         | `function`               | ❌       | Callback called when the user closes the flow       |
+| `CameraComponent` | `Component`              | ❌       | Custom camera component (auto-detected by default)  |
+| `controller`      | `DataleonFlowController` | ❌       | External controller for advanced control            |
+| `stepBuilders`    | `object`                 | ❌       | Custom builders for flow steps                      |
+
+### `DataleonStatus`
+
+Status constants returned in `onResult`:
+
+| Constant                   | Value         | Description                       |
+|----------------------------|---------------|-----------------------------------|
+| `DataleonStatus.idle`      | `"IDLE"`      | Idle                              |
+| `DataleonStatus.started`   | `"STARTED"`   | Flow started                      |
+| `DataleonStatus.finished`  | `"FINISHED"`  | Verification completed            |
+| `DataleonStatus.canceled`  | `"CANCELED"`  | Canceled by user                  |
+| `DataleonStatus.failed`    | `"FAILED"`    | Verification failed               |
+| `DataleonStatus.error`     | `"ERROR"`     | Technical error                   |
+| `DataleonStatus.aborted`   | `"ABORTED"`   | Flow aborted                      |
+
+---
+
+## Handling Results
+
+The `onResult` callback receives an object with:
+
+```js
+{
+  status: 'FINISHED' | 'CANCELED' | 'FAILED' | 'ERROR' | 'ABORTED',
+  error: string | undefined,  // error message if applicable
+}
+```
+
+Full example:
+
+```js
 const handleResult = (result) => {
-  // Handle result object
+  switch (result.status) {
+    case DataleonStatus.finished:
+      // Verification successful — redirect the user
+      break;
+    case DataleonStatus.canceled:
+      // User canceled — offer to retry
+      break;
+    case DataleonStatus.failed:
+      // Document rejected — show the error message
+      console.warn('Failed:', result.error);
+      break;
+    case DataleonStatus.error:
+      // Technical error — retry later
+      console.error('Error:', result.error);
+      break;
+  }
 };
-
-<DataleonWebView sessionUrl="https://your-session-url" onResult={handleResult} />;
 ```
 
-## API
+---
 
-### DataleonSDK
+## Expo Projects
 
-- `DataleonSDK.launch({ sessionUrl, onResult })`  
-  Launches the verification modal.  
-  The `onResult` callback will be called with an object containing at least a `status` property
+For Expo projects, install `expo-camera` alongside the SDK:
 
-  Example:
-  ```js
-  DataleonSDK.launch({
-    sessionUrl: 'https://your-session-url',
-    onResult: ({ status }) => {
-      if (status === DataleonSDK.statusDone) {
-        // Success
-      } else if (status === DataleonSDK.statusCanceled) {
-        // Canceled by user
-      } else if (status === DataleonSDK.statusError) {
-        // Error occurred
-      } else if (status === DataleonSDK.statusFailed) {
-        // Verification failed
-      } else if (status === DataleonSDK.statusStarted) {
-        // Verification started
-      }
-    }
-  });
-  ```
+```bash
+npx expo install expo-camera
+```
 
-- Status constants:
-  - `DataleonSDK.statusDone`
-  - `DataleonSDK.statusCanceled`
-  - `DataleonSDK.statusError`
-  - `DataleonSDK.statusStarted`
-  - `DataleonSDK.statusFailed`
+The SDK will automatically detect `expo-camera` and use it. No additional configuration is needed.
 
-### DataleonModalHost
+> **Note:** The SDK works in Expo Go with `expo-camera`. For projects with a dev-client, `react-native-vision-camera` will be used.
 
-React component to be placed once at the root of your app. Handles the modal rendering.
+---
 
-### DataleonWebView
+## Troubleshooting
 
-React component that displays the verification WebView.  
-Props:
-- `sessionUrl` (string): The URL to load.
-- `onResult` (function): Callback called with the result.
+### GIFs are not animated (Android bare RN)
+
+Add Fresco support in `android/app/build.gradle`:
+
+```gradle
+implementation("com.facebook.fresco:animated-gif:3.6.0")
+```
+
+### Camera is not working
+
+1. Make sure the `CAMERA` permission is in your `AndroidManifest.xml`
+2. For bare RN, ensure `react-native-vision-camera` is installed and linked
+3. For Expo, ensure `expo-camera` is installed
+
+### Captured image is mirrored (front camera)
+
+The SDK automatically handles mirroring for the front camera (selfie). If you use a custom camera component via the `CameraComponent` prop, make sure to support the `mirror` option in your `takePictureAsync` method.
+
+### "Module not found" error for expo-camera
+
+This is expected in bare React Native — the SDK detects that `expo-camera` is not available and falls back to `react-native-vision-camera`. No action needed.
