@@ -2,6 +2,8 @@
 
 # dependencies
 /node_modules
+/example-bare/node_modules/
+/example-expo/node_modules/
 
 # testing
 /coverage
@@ -27,6 +29,8 @@ yarn-error.log*
 # build
 /build
 /build_*
+/example-bare/android/app/build/
+/example-bare/android/app/.cxx/
 **/*.apk
 
 # git
