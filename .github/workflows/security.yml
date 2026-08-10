@@ -69,7 +69,11 @@ jobs:
             echo "::endgroup::"
           done
 
-      - name: SCA — Trivy (vuln + secret + misconfig)
+      # `skip-dirs` : le gate porte sur le SDK publié, pas sur les apps de démo.
+      # example-expo et example-bare sont `private: true`, ne sont jamais publiées
+      # et leurs dépendances ne parviennent à aucun client. Elles restent scannées
+      # à titre informatif juste en dessous, et l'export SARIF les couvre aussi.
+      - name: SCA — Trivy (SDK, bloquant)
         id: trivy
         if: always()
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
@@ -80,7 +84,21 @@ jobs:
           severity: CRITICAL,HIGH
           exit-code: '1'
           trivyignores: .trivyignore
+          skip-dirs: example-bare,example-expo
           scanners: vuln,secret,misconfig
+
+      - name: SCA — Trivy (apps d'exemple, informatif)
+        if: always()
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+          trivyignores: .trivyignore
+          scanners: vuln
 
       - name: SCA — Trivy (export SARIF)
         if: always()
@@ -97,15 +115,23 @@ jobs:
       # `--config` : OSV-Scanner a son propre format d'exceptions (osv-scanner.toml),
       # distinct de .trivyignore. Sans lui, il échouerait sur les advisories déjà
       # acceptées par Trivy et npm audit.
-      - name: SCA — OSV-Scanner (package-lock.json)
+      - name: SCA — OSV-Scanner (SDK, bloquant)
         id: osv
         if: always()
         run: |
           docker run --rm -v "$(pwd):/src" ghcr.io/google/osv-scanner:latest \
             --config=/src/osv-scanner.toml \
-            --lockfile=/src/package-lock.json \
+            --lockfile=/src/package-lock.json
+
+      # Même périmètre que le gate npm audit et Trivy : les apps de démo sont
+      # scannées et rapportées, mais ne bloquent pas la CI.
+      - name: SCA — OSV-Scanner (apps d'exemple, informatif)
+        if: always()
+        run: |
+          docker run --rm -v "$(pwd):/src" ghcr.io/google/osv-scanner:latest \
+            --config=/src/osv-scanner.toml \
             --lockfile=/src/example-expo/package-lock.json \
-            --lockfile=/src/example-bare/package-lock.json
+            --lockfile=/src/example-bare/package-lock.json || true
 
       # =====================================================================
       # A.8.12 — Prévention de la fuite de données (secrets)
@@ -382,9 +408,9 @@ jobs:
             echo ""
             echo "| Contrôle | Description | Outil | Résultat |"
             echo "|---|---|---|:---:|"
-            echo "| A.8.8 | Gestion des vulnérabilités techniques | npm audit — registre d'exceptions | $(badge "$R_NPM_AUDIT") |"
-            echo "| A.8.8 | Gestion des vulnérabilités techniques | Trivy — vuln + secrets + misconfigs | $(badge "$R_TRIVY") |"
-            echo "| A.8.8 | Gestion des vulnérabilités techniques | OSV-Scanner — package-lock.json | $(badge "$R_OSV") |"
+            echo "| A.8.8 | Gestion des vulnérabilités techniques | npm audit — SDK, registre d'exceptions | $(badge "$R_NPM_AUDIT") |"
+            echo "| A.8.8 | Gestion des vulnérabilités techniques | Trivy — SDK (vuln + secrets + misconfigs) | $(badge "$R_TRIVY") |"
+            echo "| A.8.8 | Gestion des vulnérabilités techniques | OSV-Scanner — SDK (package-lock.json) | $(badge "$R_OSV") |"
             echo "| A.8.12 | Prévention de la fuite de données | gitleaks — historique Git | $(badge "$R_GITLEAKS") |"
             echo "| A.8.28 | Codage sécurisé | Semgrep — OWASP Top 10 / JS / React / Node | $(badge "$R_SEMGREP") |"
             echo "| A.8.28 | Codage sécurisé | CodeQL — analyse sémantique | $(badge "$R_CODEQL" "⚠️ Non concluant") |"
@@ -393,6 +419,11 @@ jobs:
             echo "| A.8.29 | Tests de sécurité — DAST | Nuclei — app d'exemple (web) | $(badge "$R_NUCLEI" "⚠️ Alertes détectées") |"
             echo "| A.8.29 | Tests de sécurité — DAST | OWASP ZAP baseline | $(badge "$R_ZAP" "⚠️ Alertes détectées") |"
             echo "| A.8.32 | Gestion des changements | Pipeline unique, tous contrôles requis | ✅ PASS |"
+            echo ""
+            echo "> **Périmètre du gate** — les contrôles bloquants portent sur le SDK publié"
+            echo "> (\`package-lock.json\`). Les applications d'exemple (\`example-expo\`, \`example-bare\`)"
+            echo "> sont \`private: true\`, ne sont jamais publiées et leurs dépendances ne parviennent"
+            echo "> à aucun client : elles sont scannées et rapportées, sans bloquer la CI."
             echo ""
             echo "> **Exceptions de vulnérabilités** — les registres \`.trivyignore\` et \`osv-scanner.toml\`"
             echo "> listent les advisories acceptées, chacune avec sa justification, sa chaîne de"
