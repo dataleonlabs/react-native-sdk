@@ -53,7 +53,7 @@ if (VisionCameraModule) {
       takePictureAsync: async (opts) => {
         if (!cameraRef.current) return null;
         const photo = await cameraRef.current.takePhoto({
-          qualityPrioritization: 'speed',
+          qualityPrioritization: 'balanced',
           enableShutterSound: false,
           enableMirroring: opts?.mirror ?? false,
         });
@@ -66,7 +66,7 @@ if (VisionCameraModule) {
       takePhoto: async (opts) => {
         if (!cameraRef.current) return null;
         const photo = await cameraRef.current.takePhoto({
-          qualityPrioritization: 'speed',
+          qualityPrioritization: 'balanced',
           enableShutterSound: false,
           enableMirroring: opts?.mirror ?? false,
         });

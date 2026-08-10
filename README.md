@@ -114,9 +114,11 @@ import { DataleonConfig } from '@dataleon/react-native-sdk';
 
 const config = new DataleonConfig({
   sessionId: 'YOUR_SESSION_ID',   // provided by the Dataleon API
-  apiKey: 'YOUR_API_KEY',         // your API key
+  token: 'YOUR_BACKEND_TOKEN',    // generated or retrieved by your backend
 });
 ```
+
+The SDK no longer generates a token on the frontend. Your host app must first call your backend, retrieve the Dataleon token there, then pass sessionId + token to the SDK.
 
 ### Step 2 — Display the verification flow
 
@@ -134,7 +136,7 @@ export default function App() {
 
   const config = new DataleonConfig({
     sessionId: 'YOUR_SESSION_ID',
-    apiKey: 'YOUR_API_KEY',
+    token: 'YOUR_BACKEND_TOKEN',
   });
 
   const handleResult = (result) => {
@@ -174,7 +176,7 @@ export default function App() {
 }
 ```
 
-> The SDK automatically handles camera permissions, document type selection, front/back capture, and selfie.
+> The SDK automatically handles camera permissions, document type selection, front/back capture, selfie, and chained custom documents when enabled in the Dataleon configuration.
 
 ---
 
@@ -196,7 +198,7 @@ export default function App() {
 
   const config = new DataleonConfig({
     sessionId: 'YOUR_SESSION_ID',
-    apiKey: 'YOUR_API_KEY',
+    token: 'YOUR_BACKEND_TOKEN',
   });
 
   return (
@@ -227,7 +229,19 @@ export default function App() {
 | Parameter   | Type     | Required | Description                              |
 |-------------|----------|----------|------------------------------------------|
 | `sessionId` | `string` | ✅       | Session ID provided by the Dataleon API  |
-| `apiKey`    | `string` | ✅       | Your Dataleon API key                    |
+| `token`     | `string` | ✅       | Dataleon token generated or retrieved by your backend |
+
+### Authentication contract
+
+- The SDK expects sessionId + token.
+- The SDK does not fetch a token from the frontend anymore.
+- Your backend must generate or retrieve the token, then return it to the host app before the SDK starts.
+
+### Chained custom documents
+
+- Chained custom documents now open a dedicated page before camera/upload.
+- The SDK reuses the current country when possible and skips the country step for world-only or single-country custom documents.
+- Uploads are stored by document so a chained document no longer overwrites the previous one.
 
 ### `DataleonFlowScreen`
 

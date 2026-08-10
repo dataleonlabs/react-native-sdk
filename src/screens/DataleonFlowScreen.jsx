@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { View, StyleSheet, Animated, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, Animated, Dimensions } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { DataleonConfig } from '../core/DataleonConfig';
 import { DataleonStatus } from '../core/DataleonStatus';
@@ -11,6 +11,8 @@ import CameraPermissionPage from './CameraPermissionPage';
 import DocumentTypePage from './DocumentTypePage';
 import DocumentCountryPage from './DocumentCountryPage';
 import CameraCapturePage from './CameraCapturePage';
+import ChainedCustomDocumentPage from './ChainedCustomDocumentPage';
+import ChainedDocumentIntroPage from './ChainedDocumentIntroPage';
 import OutroPage from './OutroPage';
 import ErrorPage from './ErrorPage';
 import AlreadyProcessedPage from './AlreadyProcessedPage';
@@ -61,6 +63,21 @@ const DataleonFlowScreen = ({
       ctrl.removeListener(handleChange);
     };
   }, [ctrl, handleChange]);
+
+  // Apply custom font globally for this screen's lifetime.
+  // Text.defaultProps.style applies to Text with no explicit style prop.
+  // For styled Text components, fontFamily is provided inline via ctrl.customFontFamily.
+  const customFont = ctrl.customFontFamily;
+  const prevFontDefaultsRef = useRef(null);
+  useEffect(() => {
+    if (!customFont) return;
+    prevFontDefaultsRef.current = Text.defaultProps;
+    Text.defaultProps = Object.assign({}, Text.defaultProps, { style: { fontFamily: customFont } });
+    return () => {
+      Text.defaultProps = prevFontDefaultsRef.current;
+      prevFontDefaultsRef.current = null;
+    };
+  }, [customFont]);
 
   // Animate on step change — subtle slide + fade
   const step = ctrl.currentStep;
@@ -121,6 +138,10 @@ const DataleonFlowScreen = ({
         return <DocumentCountryPage controller={ctrl} />;
       case DataleonFlowStep.document:
         return <CameraCapturePage controller={ctrl} CameraComponent={CameraComponent} />;
+      case DataleonFlowStep.chainedDocumentIntro:
+        return <ChainedDocumentIntroPage controller={ctrl} />;
+      case DataleonFlowStep.chainedCustomDocument:
+        return <ChainedCustomDocumentPage controller={ctrl} />;
       case DataleonFlowStep.success:
         return <OutroPage controller={ctrl} />;
       // Fallback steps

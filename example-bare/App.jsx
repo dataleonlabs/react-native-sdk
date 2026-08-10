@@ -15,10 +15,10 @@ import { DataleonConfig } from '../src/core/DataleonConfig';
 import { DataleonStatus } from '../src/core/DataleonStatus';
 import DataleonFlowScreen from '../src/screens/DataleonFlowScreen';
 
-// ---- Config — replace with your own credentials ----
+// ---- Config — replace with your own backend-provided credentials ----
 const config = new DataleonConfig({
   sessionId: 'YOUR_SESSION_ID',
-  apiKey: 'YOUR_API_KEY',
+  token: 'YOUR_BACKEND_TOKEN',
 });
 
 export default function App() {

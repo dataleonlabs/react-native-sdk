@@ -15,7 +15,7 @@ beforeEach(() => {
 function makeConfig(overrides = {}) {
   return new DataleonConfig({
     sessionId: 'test-session',
-    apiKey: 'test-key',
+    token: 'test-token',
     ...overrides,
   });
 }
@@ -55,65 +55,24 @@ describe('DataleonApiService', () => {
       });
     });
 
+    it('includes X-Account-Tenant when accountTenant exists', () => {
+      service = new DataleonApiService(makeConfig({ accountTenant: 'tenant-123' }));
+      expect(service._headers['X-Account-Tenant']).toBe('tenant-123');
+      expect(service._gatewayHeaders['X-Account-Tenant']).toBe('tenant-123');
+    });
+
+    it('omits X-Account-Tenant when accountTenant is missing', () => {
+      expect(service._headers['X-Account-Tenant']).toBeUndefined();
+      expect(service._gatewayHeaders['X-Account-Tenant']).toBeUndefined();
+    });
+
     it('_gatewayHeaders includes all required fields', () => {
       service.config.sessionToken = 'tok';
       const h = service._gatewayHeaders;
       expect(h.Authorization).toBe('Bearer tok');
       expect(h['X-Trax']).toBe('test-session');
       expect(h['X-Webview-Version']).toBeDefined();
-      expect(h['X-App-Version']).toBe('1.0.1');
-    });
-  });
-
-  describe('fetchToken', () => {
-    it('stores token on success', async () => {
-      fetch.mockResolvedValueOnce({
-        status: 200,
-        json: async () => ({ token: 'new-token' }),
-      });
-      const result = await service.fetchToken();
-      expect(service.config.sessionToken).toBe('new-token');
-      expect(result.token).toBe('new-token');
-    });
-
-    it('calls correct URL', async () => {
-      fetch.mockResolvedValueOnce({
-        status: 200,
-        json: async () => ({ token: 't' }),
-      });
-      await service.fetchToken();
-      expect(fetch).toHaveBeenCalledWith(
-        'https://inference.eu-west-1.dataleon.ai/token/test-session',
-        expect.objectContaining({ method: 'GET' }),
-      );
-    });
-
-    it('throws DataleonApiException on non-200', async () => {
-      fetch.mockResolvedValueOnce({
-        status: 401,
-        json: async () => ({ message: 'Unauthorized' }),
-      });
-      await expect(service.fetchToken()).rejects.toThrow(DataleonApiException);
-    });
-
-    it('includes api-key header', async () => {
-      fetch.mockResolvedValueOnce({
-        status: 200,
-        json: async () => ({ token: 't' }),
-      });
-      await service.fetchToken();
-      const headers = fetch.mock.calls[0][1].headers;
-      expect(headers['api-key']).toBe('test-key');
-    });
-
-    it('does not overwrite token if response token is empty', async () => {
-      service.config.sessionToken = 'old-tok';
-      fetch.mockResolvedValueOnce({
-        status: 200,
-        json: async () => ({ token: '' }),
-      });
-      await service.fetchToken();
-      expect(service.config.sessionToken).toBe('old-tok');
+      expect(h['X-App-Version']).toBe('2.0.0');
     });
   });
 
@@ -401,6 +360,158 @@ describe('DataleonApiService', () => {
   describe('dispose', () => {
     it('is a no-op and does not throw', () => {
       expect(() => service.dispose()).not.toThrow();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // NC-06 — _fetch helper with AbortController timeout
+  // -------------------------------------------------------------------------
+
+  describe('_fetch — NC-06', () => {
+    it('delegates to global fetch and returns response', async () => {
+      fetch.mockResolvedValueOnce({ status: 200 });
+      const result = await service._fetch('https://example.com', { method: 'GET' });
+      expect(fetch).toHaveBeenCalledWith(
+        'https://example.com',
+        expect.objectContaining({ method: 'GET', signal: expect.anything() }),
+      );
+      expect(result.status).toBe(200);
+    });
+
+    it('passes an AbortSignal to fetch', async () => {
+      fetch.mockResolvedValueOnce({ status: 200 });
+      await service._fetch('https://example.com', {});
+      const callOptions = fetch.mock.calls[0][1];
+      expect(callOptions.signal).toBeDefined();
+      expect(typeof callOptions.signal.aborted).toBe('boolean');
+    });
+
+    it('clears the timeout when fetch resolves', async () => {
+      fetch.mockResolvedValueOnce({ status: 200 });
+      const clearSpy = jest.spyOn(global, 'clearTimeout');
+      await service._fetch('https://example.com', {});
+      expect(clearSpy).toHaveBeenCalled();
+      clearSpy.mockRestore();
+    });
+
+    it('propagates fetch errors', async () => {
+      fetch.mockRejectedValueOnce(new Error('Network error'));
+      await expect(service._fetch('https://example.com', {})).rejects.toThrow('Network error');
+    });
+
+    it('clears the timeout even when fetch rejects', async () => {
+      fetch.mockRejectedValueOnce(new Error('fail'));
+      const clearSpy = jest.spyOn(global, 'clearTimeout');
+      await service._fetch('https://example.com', {}).catch(() => {});
+      expect(clearSpy).toHaveBeenCalled();
+      clearSpy.mockRestore();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // NC-08 — uploadFile contentType whitelist
+  // -------------------------------------------------------------------------
+
+  describe('uploadFile contentType whitelist — NC-08', () => {
+    it('passes through image/jpeg', async () => {
+      fetch.mockResolvedValueOnce({ status: 200, json: async () => ({}) });
+      await service.uploadFile({
+        stepName: 'doc', fieldName: 'front',
+        fileUri: 'file://a.jpg', fileName: 'a.jpg', contentType: 'image/jpeg',
+      });
+      expect(fetch.mock.calls[0][1].body._data.front.type).toBe('image/jpeg');
+    });
+
+    it('passes through image/png', async () => {
+      fetch.mockResolvedValueOnce({ status: 200, json: async () => ({}) });
+      await service.uploadFile({
+        stepName: 'doc', fieldName: 'front',
+        fileUri: 'file://a.png', fileName: 'a.png', contentType: 'image/png',
+      });
+      expect(fetch.mock.calls[0][1].body._data.front.type).toBe('image/png');
+    });
+
+    it('passes through application/pdf', async () => {
+      fetch.mockResolvedValueOnce({ status: 200, json: async () => ({}) });
+      await service.uploadFile({
+        stepName: 'doc', fieldName: 'file',
+        fileUri: 'file://a.pdf', fileName: 'a.pdf', contentType: 'application/pdf',
+      });
+      expect(fetch.mock.calls[0][1].body._data.file.type).toBe('application/pdf');
+    });
+
+    it('falls back to image/jpeg for disallowed contentType', async () => {
+      fetch.mockResolvedValueOnce({ status: 200, json: async () => ({}) });
+      await service.uploadFile({
+        stepName: 'doc', fieldName: 'front',
+        fileUri: 'file://a.html', fileName: 'a.html', contentType: 'text/html',
+      });
+      expect(fetch.mock.calls[0][1].body._data.front.type).toBe('image/jpeg');
+    });
+
+    it('defaults to image/jpeg when contentType is not provided', async () => {
+      fetch.mockResolvedValueOnce({ status: 200, json: async () => ({}) });
+      await service.uploadFile({
+        stepName: 'doc', fieldName: 'front', fileUri: 'file://a.jpg', fileName: 'a.jpg',
+      });
+      expect(fetch.mock.calls[0][1].body._data.front.type).toBe('image/jpeg');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // fetchContentsConfig — previously uncovered
+  // -------------------------------------------------------------------------
+
+  describe('fetchContentsConfig', () => {
+    it('returns parsed body on 200', async () => {
+      fetch.mockResolvedValueOnce({ status: 200, json: async () => ({ fr: { key: 'val' } }) });
+      const result = await service.fetchContentsConfig();
+      expect(result.fr.key).toBe('val');
+    });
+
+    it('returns empty object on non-200', async () => {
+      fetch.mockResolvedValueOnce({ status: 404 });
+      const result = await service.fetchContentsConfig();
+      expect(result).toEqual({});
+    });
+
+    it('returns empty object when response body is not an object', async () => {
+      fetch.mockResolvedValueOnce({ status: 200, json: async () => null });
+      const result = await service.fetchContentsConfig();
+      expect(result).toEqual({});
+    });
+
+    it('returns empty object on network error', async () => {
+      fetch.mockRejectedValueOnce(new Error('Network error'));
+      const result = await service.fetchContentsConfig();
+      expect(result).toEqual({});
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // generateSignedGetUrl — previously uncovered
+  // -------------------------------------------------------------------------
+
+  describe('generateSignedGetUrl', () => {
+    it('returns signed URL object on success', async () => {
+      fetch.mockResolvedValueOnce({
+        status: 200, json: async () => ({ url: 'https://s3.signed/file', expiresIn: 3600 }),
+      });
+      const result = await service.generateSignedGetUrl({ objectName: 'file.jpg', bucket: 'my-bucket' });
+      expect(result.url).toBe('https://s3.signed/file');
+    });
+
+    it('throws DataleonApiException on error status', async () => {
+      fetch.mockResolvedValueOnce({ status: 403 });
+      await expect(service.generateSignedGetUrl({ objectName: 'file.jpg' }))
+        .rejects.toThrow(DataleonApiException);
+    });
+
+    it('uses empty string when bucket is not provided', async () => {
+      fetch.mockResolvedValueOnce({ status: 200, json: async () => ({}) });
+      await service.generateSignedGetUrl({ objectName: 'file.jpg' });
+      const body = JSON.parse(fetch.mock.calls[0][1].body);
+      expect(body.bucket).toBe('');
     });
   });
 });

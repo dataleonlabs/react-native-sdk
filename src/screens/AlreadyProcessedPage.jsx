@@ -9,6 +9,7 @@ import { IconCheck } from '../components/Icons';
 const AlreadyProcessedPage = ({ controller, onClose }) => {
   const lang = controller.languageCode;
   const tr = (key) => t(lang, key);
+  const ff = controller.customFontFamily ? { fontFamily: controller.customFontFamily } : null;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -17,16 +18,16 @@ const AlreadyProcessedPage = ({ controller, onClose }) => {
           <IconCheck size={36} color="#FFF" />
         </View>
         <View style={{ height: 24 }} />
-        <Text style={styles.title}>{tr('common.alreadyProcessedTitle')}</Text>
+        <Text style={[styles.title, ff]}>{tr('common.alreadyProcessedTitle')}</Text>
         <View style={{ height: 8 }} />
-        <Text style={styles.description}>{tr('common.alreadyProcessedDesc')}</Text>
+        <Text style={[styles.description, ff]}>{tr('common.alreadyProcessedDesc')}</Text>
         <View style={{ height: 32 }} />
         <TouchableOpacity
           style={styles.closeButton}
           onPress={onClose ?? (() => controller.cancel())}
           activeOpacity={0.8}
         >
-          <Text style={styles.closeText}>{tr('common.close')}</Text>
+          <Text style={[styles.closeText, ff]}>{tr('common.close')}</Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>
@@ -45,7 +46,7 @@ const styles = StyleSheet.create({
   },
   description: { fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 22 },
   closeButton: {
-    width: '100%', height: 54, borderRadius: 14, backgroundColor: '#059669',
+    width: '100%', height: 54, borderRadius: 8, backgroundColor: '#059669',
     alignItems: 'center', justifyContent: 'center',
     ...Platform.select({ ios: { shadowColor: '#059669', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8 }, android: { elevation: 4 } }),
   },

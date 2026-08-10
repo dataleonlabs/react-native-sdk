@@ -6,13 +6,13 @@ import { DataleonFlowStep, DEFAULT_FLOW_STEPS } from '../../src/flow/DataleonFlo
 global.fetch = jest.fn();
 
 function makeController(overrides = {}) {
-  const config = new DataleonConfig({ sessionId: 's', apiKey: 'k' });
+  const config = new DataleonConfig({ sessionId: 's', token: 'tok' });
   const mockApiService = {
-    fetchToken: jest.fn().mockResolvedValue({ token: 'tok' }),
     fetchRequestConfig: jest.fn().mockResolvedValue({
       error: false,
       result: { metadata: { workspace: '{}', language: 'en' } },
     }),
+    fetchContentsConfig: jest.fn().mockResolvedValue({}),
     submitStep: jest.fn().mockResolvedValue({ ok: true }),
     uploadFile: jest.fn().mockResolvedValue({ ok: true }),
     completeSession: jest.fn().mockResolvedValue(),
@@ -300,26 +300,101 @@ describe('DataleonFlowController', () => {
   });
 
   describe('fetchConfig', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
     it('transitions to welcome on success', async () => {
       const ctrl = makeController();
       ctrl.start();
-      await ctrl.fetchConfig();
+      const fetchPromise = ctrl.fetchConfig();
+      await jest.runAllTimersAsync();
+      await fetchPromise;
       expect(ctrl.currentStep).toBe('welcome');
       expect(ctrl.isLoading).toBe(false);
     });
 
     it('sets language from config', async () => {
       const ctrl = makeController();
-      await ctrl.fetchConfig();
+      const fetchPromise = ctrl.fetchConfig();
+      await jest.runAllTimersAsync();
+      await fetchPromise;
       expect(ctrl.languageCode).toBe('en');
     });
 
-    it('transitions to error on fetch failure', async () => {
-      const config = new DataleonConfig({ sessionId: 's', apiKey: 'k' });
+    it('normalizes ISO3 language codes', async () => {
+      const config = new DataleonConfig({ sessionId: 's', token: 'tok' });
       const ctrl = new DataleonFlowController({
         config,
         apiService: {
-          fetchToken: jest.fn().mockRejectedValue(new Error('network')),
+          fetchRequestConfig: jest.fn().mockResolvedValue({
+            error: false,
+            result: { metadata: { workspace: '{}', language: 'fra' } },
+          }),
+          fetchContentsConfig: jest.fn().mockResolvedValue({}),
+          config,
+          dispose: jest.fn(),
+        },
+      });
+      const fetchPromise = ctrl.fetchConfig();
+      await jest.runAllTimersAsync();
+      await fetchPromise;
+      expect(ctrl.languageCode).toBe('fr');
+    });
+
+    it('uses initialLanguage from config before fetch', async () => {
+      const config = new DataleonConfig({ sessionId: 's', token: 'tok', initialLanguage: 'ar' });
+      const ctrl = new DataleonFlowController({
+        config,
+        apiService: {
+          fetchRequestConfig: jest.fn().mockResolvedValue({
+            error: false,
+            result: { metadata: { workspace: '{}' } },
+          }),
+          fetchContentsConfig: jest.fn().mockResolvedValue({}),
+          config,
+          dispose: jest.fn(),
+        },
+      });
+      const fetchPromise = ctrl.fetchConfig();
+      await jest.runAllTimersAsync();
+      await fetchPromise;
+      expect(ctrl.languageCode).toBe('ar');
+    });
+
+    it('fetches and stores contentsConfig', async () => {
+      const config = new DataleonConfig({ sessionId: 's', token: 'tok' });
+      const ctrl = new DataleonFlowController({
+        config,
+        apiService: {
+          fetchRequestConfig: jest.fn().mockResolvedValue({
+            error: false,
+            result: { metadata: { workspace: '{}', language: 'fr' } },
+          }),
+          fetchContentsConfig: jest.fn().mockResolvedValue({
+            fr: { welcome_title: 'Bienvenue' },
+          }),
+          config,
+          dispose: jest.fn(),
+        },
+      });
+      const fetchPromise = ctrl.fetchConfig();
+      await jest.runAllTimersAsync();
+      await fetchPromise;
+      expect(ctrl.contentsConfig).toEqual({ welcome_title: 'Bienvenue' });
+    });
+
+    it('transitions to error on fetch failure', async () => {
+      const config = new DataleonConfig({ sessionId: 's', token: 'tok' });
+      const ctrl = new DataleonFlowController({
+        config,
+        apiService: {
+          fetchRequestConfig: jest.fn().mockRejectedValue(new Error('network')),
+          fetchContentsConfig: jest.fn().mockResolvedValue({}),
           config,
           dispose: jest.fn(),
         },
@@ -329,42 +404,18 @@ describe('DataleonFlowController', () => {
     });
 
     it('transitions to alreadyProcessed when config.error is true', async () => {
-      const config = new DataleonConfig({ sessionId: 's', apiKey: 'k' });
+      const config = new DataleonConfig({ sessionId: 's', token: 'tok' });
       const ctrl = new DataleonFlowController({
         config,
         apiService: {
-          fetchToken: jest.fn().mockResolvedValue({ token: 't' }),
           fetchRequestConfig: jest.fn().mockResolvedValue({ error: true, message: 'done' }),
+          fetchContentsConfig: jest.fn().mockResolvedValue({}),
           config,
           dispose: jest.fn(),
         },
       });
       await ctrl.fetchConfig();
       expect(ctrl.currentStep).toBe('alreadyProcessed');
-    });
-
-    it('retries token fetch up to 3 times', async () => {
-      const config = new DataleonConfig({ sessionId: 's', apiKey: 'k' });
-      const fetchToken = jest.fn()
-        .mockRejectedValueOnce(new Error('fail1'))
-        .mockRejectedValueOnce(new Error('fail2'))
-        .mockResolvedValueOnce({ token: 'tok' });
-      config._sessionToken = 'tok'; // simulate token being set
-      const ctrl = new DataleonFlowController({
-        config,
-        apiService: {
-          fetchToken,
-          fetchRequestConfig: jest.fn().mockResolvedValue({
-            error: false,
-            result: { metadata: {} },
-          }),
-          config,
-          dispose: jest.fn(),
-        },
-      });
-      await ctrl.fetchConfig();
-      expect(fetchToken).toHaveBeenCalledTimes(3);
-      expect(ctrl.currentStep).toBe('welcome');
     });
   });
 
@@ -554,6 +605,742 @@ describe('DataleonFlowController', () => {
       const ctrl = makeController();
       const result = ctrl._parseSimpleYaml('no colon here\nkey: val');
       expect(result.key).toBe('val');
+    });
+
+    it('parses double-quoted strings', () => {
+      const ctrl = makeController();
+      expect(ctrl._parseSimpleYaml('key: "hello world"').key).toBe('hello world');
+    });
+
+    it('parses single-quoted strings', () => {
+      const ctrl = makeController();
+      expect(ctrl._parseSimpleYaml("key: 'hello world'").key).toBe('hello world');
+    });
+
+    it('handles literal block scalar (|)', () => {
+      const ctrl = makeController();
+      const result = ctrl._parseSimpleYaml('text: |\n  line one\n  line two\n');
+      expect(result.text).toContain('line one');
+      expect(result.text).toContain('line two');
+    });
+
+    it('handles strip literal block scalar (|-)', () => {
+      const ctrl = makeController();
+      const result = ctrl._parseSimpleYaml('text: |-\n  content\n');
+      expect(result.text.trim()).toBe('content');
+    });
+
+    it('handles folded block scalar (>)', () => {
+      const ctrl = makeController();
+      const result = ctrl._parseSimpleYaml('text: >\n  folded line one\n  folded line two\n');
+      expect(result.text).toBeDefined();
+      expect(typeof result.text).toBe('string');
+    });
+
+    it('handles folded strip block scalar (>-)', () => {
+      const ctrl = makeController();
+      const result = ctrl._parseSimpleYaml('text: >-\n  stripped folded\n');
+      expect(result.text.trim()).toBe('stripped folded');
+    });
+
+    it('handles block scalar with empty lines inside', () => {
+      const ctrl = makeController();
+      const result = ctrl._parseSimpleYaml('text: |\n  line1\n\n  line2\n');
+      expect(result.text).toContain('line1');
+    });
+
+    it('returns empty object for empty input', () => {
+      const ctrl = makeController();
+      expect(ctrl._parseSimpleYaml('')).toEqual({});
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // getters — configErrorMessage, steps, currentStep, etc.
+  // -------------------------------------------------------------------------
+
+  describe('additional getters', () => {
+    it('configErrorMessage returns undefined initially', () => {
+      const ctrl = makeController();
+      expect(ctrl.configErrorMessage).toBeUndefined();
+    });
+
+    it('steps returns the steps array', () => {
+      const ctrl = makeController({ steps: ['a', 'b', 'c'] });
+      expect(ctrl.steps).toEqual(['a', 'b', 'c']);
+    });
+
+    it('apiService returns the injected apiService', () => {
+      const ctrl = makeController();
+      expect(ctrl.apiService).toBeDefined();
+    });
+
+    it('pendingChainedDocuments returns a copy', () => {
+      const ctrl = makeController();
+      ctrl._pendingChainedDocuments = [{ key: 'doc' }];
+      const pending = ctrl.pendingChainedDocuments;
+      pending.push({ key: 'extra' });
+      expect(ctrl._pendingChainedDocuments).toHaveLength(1);
+    });
+
+    it('completedDocumentKeys returns a copy', () => {
+      const ctrl = makeController();
+      ctrl._completedDocumentKeys = ['doc1'];
+      const keys = ctrl.completedDocumentKeys;
+      keys.push('doc2');
+      expect(ctrl._completedDocumentKeys).toHaveLength(1);
+    });
+
+    it('hasCompletedChainedCustomDocuments defaults to false', () => {
+      const ctrl = makeController();
+      expect(ctrl.hasCompletedChainedCustomDocuments).toBe(false);
+    });
+
+    it('contentsConfig defaults to empty object', () => {
+      const ctrl = makeController();
+      expect(ctrl.contentsConfig).toEqual({});
+    });
+
+    it('customFontFamily defaults to null', () => {
+      const ctrl = makeController();
+      expect(ctrl.customFontFamily).toBeNull();
+    });
+
+    it('workspace defaults to undefined', () => {
+      const ctrl = makeController();
+      expect(ctrl.workspace).toBeUndefined();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // webviewConfig
+  // -------------------------------------------------------------------------
+
+  describe('webviewConfig', () => {
+    it('returns empty object when workspace is not set', () => {
+      const ctrl = makeController();
+      expect(ctrl.webviewConfig).toEqual({});
+    });
+
+    it('parses JSON webviewConfig', () => {
+      const ctrl = makeController();
+      ctrl._workspace = { dashboardConfiguration: { webviewConfig: '{"key":"val"}' } };
+      expect(ctrl.webviewConfig.key).toBe('val');
+    });
+
+    it('falls back to YAML parsing when JSON fails', () => {
+      const ctrl = makeController();
+      ctrl._workspace = { dashboardConfiguration: { webviewConfig: 'key: value' } };
+      expect(ctrl.webviewConfig.key).toBe('value');
+    });
+
+    it('returns empty object for completely invalid content', () => {
+      const ctrl = makeController();
+      ctrl._workspace = { dashboardConfiguration: { webviewConfig: '{ invalid json !!!' } };
+      expect(ctrl.webviewConfig).toBeDefined();
+    });
+
+    it('merges contentsConfig over base config', () => {
+      const ctrl = makeController();
+      ctrl._workspace = { dashboardConfiguration: { webviewConfig: '{"base":"yes"}' } };
+      ctrl._contentsConfig = { extra: 'more' };
+      expect(ctrl.webviewConfig.base).toBe('yes');
+      expect(ctrl.webviewConfig.extra).toBe('more');
+    });
+
+    it('uses webviewConfigEN for English language', () => {
+      const ctrl = makeController();
+      ctrl._languageCode = 'en';
+      ctrl._workspace = {
+        dashboardConfiguration: {
+          webviewConfigEN: '{"lang":"en"}',
+          webviewConfig: '{"lang":"fr"}',
+        },
+      };
+      expect(ctrl.webviewConfig.lang).toBe('en');
+    });
+
+    it('returns base config unchanged when contentsConfig is empty', () => {
+      const ctrl = makeController();
+      ctrl._workspace = { dashboardConfiguration: { webviewConfig: '{"hello":"world"}' } };
+      ctrl._contentsConfig = {};
+      expect(ctrl.webviewConfig.hello).toBe('world');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // advancedDesignConfiguration
+  // -------------------------------------------------------------------------
+
+  describe('advancedDesignConfiguration', () => {
+    it('returns empty object when not set', () => {
+      const ctrl = makeController();
+      expect(ctrl.advancedDesignConfiguration).toEqual({});
+    });
+
+    it('returns plain object value directly', () => {
+      const ctrl = makeController();
+      ctrl._workspace = { dashboardConfiguration: { advancedDesignConfiguration: { theme: 'dark' } } };
+      expect(ctrl.advancedDesignConfiguration.theme).toBe('dark');
+    });
+
+    it('parses JSON string', () => {
+      const ctrl = makeController();
+      ctrl._workspace = {
+        dashboardConfiguration: { advancedDesignConfiguration: '{"theme":"dark"}' },
+      };
+      expect(ctrl.advancedDesignConfiguration.theme).toBe('dark');
+    });
+
+    it('returns empty object for invalid JSON string', () => {
+      const ctrl = makeController();
+      ctrl._workspace = {
+        dashboardConfiguration: { advancedDesignConfiguration: '!!invalid!!' },
+      };
+      expect(ctrl.advancedDesignConfiguration).toEqual({});
+    });
+
+    it('returns empty object for array (not a plain object)', () => {
+      const ctrl = makeController();
+      ctrl._workspace = { dashboardConfiguration: { advancedDesignConfiguration: [] } };
+      expect(ctrl.advancedDesignConfiguration).toEqual({});
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // formSteps
+  // -------------------------------------------------------------------------
+
+  describe('formSteps', () => {
+    it('returns empty array when webviewConfig has no form', () => {
+      const ctrl = makeController();
+      expect(ctrl.formSteps).toEqual([]);
+    });
+
+    it('returns parsed form steps', () => {
+      const ctrl = makeController();
+      ctrl._workspace = {
+        dashboardConfiguration: { webviewConfig: '{"form":[{"page_action":"upload"}]}' },
+      };
+      expect(ctrl.formSteps).toHaveLength(1);
+      expect(ctrl.formSteps[0].page_action).toBe('upload');
+    });
+
+    it('filters out null and non-object entries', () => {
+      const ctrl = makeController();
+      ctrl._workspace = {
+        dashboardConfiguration: {
+          webviewConfig: '{"form":[null,{"page_action":"upload"},"str"]}',
+        },
+      };
+      expect(ctrl.formSteps).toHaveLength(1);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // customDocuments / visibleCustomDocuments / currentDocumentKey
+  // -------------------------------------------------------------------------
+
+  describe('customDocuments and visibleCustomDocuments', () => {
+    it('returns empty arrays when not configured', () => {
+      const ctrl = makeController();
+      expect(ctrl.customDocuments).toEqual([]);
+      expect(ctrl.visibleCustomDocuments).toEqual([]);
+    });
+
+    it('returns kycCustomDocuments from dashboardConfiguration', () => {
+      const ctrl = makeController();
+      ctrl._workspace = {
+        dashboardConfiguration: { kycCustomDocuments: [{ key: 'doc1' }, { key: 'doc2' }] },
+      };
+      expect(ctrl.customDocuments).toHaveLength(2);
+    });
+
+    it('filters out non-object entries from kycCustomDocuments', () => {
+      const ctrl = makeController();
+      ctrl._workspace = {
+        dashboardConfiguration: { kycCustomDocuments: [null, { key: 'doc1' }, 'str'] },
+      };
+      expect(ctrl.customDocuments).toHaveLength(1);
+    });
+
+    it('excludes chained documents from visibleCustomDocuments', () => {
+      const ctrl = makeController();
+      ctrl._workspace = {
+        dashboardConfiguration: {
+          kycCustomDocuments: [
+            { key: 'stand_alone' },
+            { key: 'chained', enableDocumentChain: true, previousDocumentKey: 'stand_alone' },
+          ],
+        },
+      };
+      expect(ctrl.visibleCustomDocuments).toHaveLength(1);
+      expect(ctrl.visibleCustomDocuments[0].key).toBe('stand_alone');
+    });
+  });
+
+  describe('currentDocumentKey', () => {
+    it('returns undefined when nothing is selected', () => {
+      const ctrl = makeController();
+      expect(ctrl.currentDocumentKey).toBeUndefined();
+    });
+
+    it('returns selectedCustomDocument key when set', () => {
+      const ctrl = makeController();
+      ctrl._selectedCustomDocument = { key: 'my_custom_doc' };
+      expect(ctrl.currentDocumentKey).toBe('my_custom_doc');
+    });
+
+    it('returns documentType when no custom document key', () => {
+      const ctrl = makeController();
+      ctrl._documentType = 'passport';
+      expect(ctrl.currentDocumentKey).toBe('passport');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // exitChainedDocumentFlow
+  // -------------------------------------------------------------------------
+
+  describe('exitChainedDocumentFlow', () => {
+    it('resets all chained document state', () => {
+      const ctrl = makeController();
+      ctrl._activeChainedDocument = { key: 'doc1' };
+      ctrl._pendingChainedDocuments = [{ key: 'doc2' }];
+      ctrl._selectedChainedDocumentOption = { id: '1' };
+      ctrl._selectedCustomDocument = { key: 'custom' };
+      ctrl._documentType = 'id_card';
+      ctrl._documentCountry = 'FR';
+
+      ctrl.exitChainedDocumentFlow();
+
+      expect(ctrl.activeChainedDocument).toBeUndefined();
+      expect(ctrl.pendingChainedDocuments).toEqual([]);
+      expect(ctrl.selectedChainedDocumentOption).toBeUndefined();
+      expect(ctrl.selectedCustomDocument).toBeUndefined();
+      expect(ctrl.documentType).toBeUndefined();
+      expect(ctrl.documentCountry).toBeUndefined();
+      expect(ctrl.currentStep).toBe(DataleonFlowStep.documentType);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // selectChainedDocumentOption
+  // -------------------------------------------------------------------------
+
+  describe('selectChainedDocumentOption', () => {
+    it('stores the option', () => {
+      const ctrl = makeController();
+      ctrl.selectChainedDocumentOption({ id: '1', label: 'Option A', internalName: 'opt_a' });
+      expect(ctrl.selectedChainedDocumentOption).toEqual({ id: '1', label: 'Option A', internalName: 'opt_a' });
+    });
+
+    it('sets documentType from internalName', () => {
+      const ctrl = makeController();
+      ctrl.selectChainedDocumentOption({ id: '1', internalName: 'tax_notice' });
+      expect(ctrl.documentType).toBe('tax_notice');
+    });
+
+    it('falls back to activeChainedDocument key when internalName absent', () => {
+      const ctrl = makeController();
+      ctrl._activeChainedDocument = { key: 'chained_doc' };
+      ctrl.selectChainedDocumentOption({ id: '1' });
+      expect(ctrl.documentType).toBe('chained_doc');
+    });
+
+    it('clears option when called with undefined', () => {
+      const ctrl = makeController();
+      ctrl.selectChainedDocumentOption({ id: '1', label: 'A' });
+      ctrl.selectChainedDocumentOption(undefined);
+      expect(ctrl.selectedChainedDocumentOption).toBeUndefined();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // hasWorldCountryForCustomDocument / hasSelectableCountryForCustomDocument
+  // -------------------------------------------------------------------------
+
+  describe('hasWorldCountryForCustomDocument', () => {
+    it('returns false for document without countries', () => {
+      const ctrl = makeController();
+      expect(ctrl.hasWorldCountryForCustomDocument({ key: 'doc' })).toBe(false);
+    });
+
+    it('returns true when world country is in list', () => {
+      const ctrl = makeController();
+      expect(ctrl.hasWorldCountryForCustomDocument({
+        countries: [{ key: 'world' }, { key: 'FR' }],
+      })).toBe(true);
+    });
+
+    it('returns false when only specific countries', () => {
+      const ctrl = makeController();
+      expect(ctrl.hasWorldCountryForCustomDocument({
+        countries: [{ key: 'FR' }, { key: 'DE' }],
+      })).toBe(false);
+    });
+
+    it('returns false for null input', () => {
+      const ctrl = makeController();
+      expect(ctrl.hasWorldCountryForCustomDocument(null)).toBe(false);
+    });
+  });
+
+  describe('hasSelectableCountryForCustomDocument', () => {
+    it('returns false for empty countries array', () => {
+      const ctrl = makeController();
+      expect(ctrl.hasSelectableCountryForCustomDocument({ countries: [] })).toBe(false);
+    });
+
+    it('returns true when non-world country group value', () => {
+      const ctrl = makeController();
+      expect(ctrl.hasSelectableCountryForCustomDocument({
+        countries: [{ value: 'FR' }],
+      })).toBe(true);
+    });
+
+    it('returns false when only world group', () => {
+      const ctrl = makeController();
+      expect(ctrl.hasSelectableCountryForCustomDocument({
+        countries: [{ value: 'world' }],
+      })).toBe(false);
+    });
+
+    it('returns true when nested country has non-world value', () => {
+      const ctrl = makeController();
+      expect(ctrl.hasSelectableCountryForCustomDocument({
+        countries: [{ value: 'world', countries: [{ value: 'FR' }] }],
+      })).toBe(true);
+    });
+
+    it('returns false when nested countries are all world', () => {
+      const ctrl = makeController();
+      expect(ctrl.hasSelectableCountryForCustomDocument({
+        countries: [{ value: 'world', countries: [{ value: 'world' }] }],
+      })).toBe(false);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // shouldSkipCountryStepForCustomDocument
+  // -------------------------------------------------------------------------
+
+  describe('shouldSkipCountryStepForCustomDocument', () => {
+    it('returns true when world only and no selectable countries', () => {
+      const ctrl = makeController();
+      const doc = { countries: [{ key: 'world', value: 'world' }] };
+      expect(ctrl.shouldSkipCountryStepForCustomDocument(doc)).toBe(true);
+    });
+
+    it('returns false when selectable countries exist', () => {
+      const ctrl = makeController();
+      const doc = { countries: [{ key: 'world', value: 'world' }, { value: 'FR' }] };
+      expect(ctrl.shouldSkipCountryStepForCustomDocument(doc)).toBe(false);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // getFlowStepTrigger / matchesPreviousDocumentKey / matchesPreviousStepTriggerOptionValues
+  // -------------------------------------------------------------------------
+
+  describe('getFlowStepTrigger', () => {
+    it('returns null for null', () => {
+      const ctrl = makeController();
+      expect(ctrl.getFlowStepTrigger(null)).toBeNull();
+    });
+
+    it('returns null for non-step key', () => {
+      const ctrl = makeController();
+      expect(ctrl.getFlowStepTrigger('identity')).toBeNull();
+    });
+
+    it('parses __step__:N', () => {
+      const ctrl = makeController();
+      expect(ctrl.getFlowStepTrigger('__step__:3')).toBe(3);
+    });
+
+    it('returns null for __step__:NaN', () => {
+      const ctrl = makeController();
+      expect(ctrl.getFlowStepTrigger('__step__:abc')).toBeNull();
+    });
+  });
+
+  describe('matchesPreviousDocumentKey', () => {
+    it('returns false for null previousDocumentKey', () => {
+      const ctrl = makeController();
+      expect(ctrl.matchesPreviousDocumentKey(null, 'id_card', 0)).toBe(false);
+    });
+
+    it('returns true for exact match', () => {
+      const ctrl = makeController();
+      expect(ctrl.matchesPreviousDocumentKey('passport', 'passport', 0)).toBe(true);
+    });
+
+    it('returns false for non-matching key', () => {
+      const ctrl = makeController();
+      expect(ctrl.matchesPreviousDocumentKey('passport', 'id_card', 0)).toBe(false);
+    });
+
+    it('maps "id" alias to id_card', () => {
+      const ctrl = makeController();
+      expect(ctrl.matchesPreviousDocumentKey('id', 'id_card', 0)).toBe(true);
+    });
+
+    it('maps "id" alias to passport', () => {
+      const ctrl = makeController();
+      expect(ctrl.matchesPreviousDocumentKey('id', 'passport', 0)).toBe(true);
+    });
+
+    it('uses step trigger for __step__: prefix', () => {
+      const ctrl = makeController();
+      expect(ctrl.matchesPreviousDocumentKey('__step__:2', 'any_doc', 2)).toBe(true);
+      expect(ctrl.matchesPreviousDocumentKey('__step__:2', 'any_doc', 1)).toBe(false);
+    });
+  });
+
+  describe('matchesPreviousStepTriggerOptionValues', () => {
+    it('returns true when array is empty', () => {
+      const ctrl = makeController();
+      expect(ctrl.matchesPreviousStepTriggerOptionValues([], 'doc', 'opt1')).toBe(true);
+    });
+
+    it('returns true when array is null', () => {
+      const ctrl = makeController();
+      expect(ctrl.matchesPreviousStepTriggerOptionValues(null, 'doc', 'opt1')).toBe(true);
+    });
+
+    it('returns true when trigger matches docKey::selectedId', () => {
+      const ctrl = makeController();
+      expect(ctrl.matchesPreviousStepTriggerOptionValues(['doc::opt1'], 'doc', 'opt1')).toBe(true);
+    });
+
+    it('returns false when no trigger matches', () => {
+      const ctrl = makeController();
+      expect(ctrl.matchesPreviousStepTriggerOptionValues(['doc::opt2'], 'doc', 'opt1')).toBe(false);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // getDocumentDisplayName
+  // -------------------------------------------------------------------------
+
+  describe('getDocumentDisplayName', () => {
+    it('returns the key when no validators configured', () => {
+      const ctrl = makeController();
+      expect(ctrl.getDocumentDisplayName('id_card', 'fr')).toBe('id_card');
+    });
+
+    it('returns empty string for null key', () => {
+      const ctrl = makeController();
+      expect(ctrl.getDocumentDisplayName(null, 'fr')).toBe('');
+    });
+
+    it('returns name from validators', () => {
+      const ctrl = makeController();
+      ctrl._requestConfig = {
+        properties_validators: [{ key: 'id_card', name: 'Carte nationale' }],
+      };
+      expect(ctrl.getDocumentDisplayName('id_card', 'fr')).toBe('Carte nationale');
+    });
+
+    it('returns displayNameFR for French', () => {
+      const ctrl = makeController();
+      ctrl._requestConfig = {
+        properties_validators: [{ key: 'id_card', displayNameFR: 'Carte', displayNameEN: 'Card' }],
+      };
+      expect(ctrl.getDocumentDisplayName('id_card', 'fr')).toBe('Carte');
+    });
+
+    it('returns displayNameEN for English', () => {
+      const ctrl = makeController();
+      ctrl._requestConfig = {
+        properties_validators: [{ key: 'id_card', displayNameFR: 'Carte', displayNameEN: 'Card' }],
+      };
+      expect(ctrl.getDocumentDisplayName('id_card', 'en')).toBe('Card');
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // formStepForAction
+  // -------------------------------------------------------------------------
+
+  describe('formStepForAction', () => {
+    it('returns undefined when no form steps configured', () => {
+      const ctrl = makeController();
+      expect(ctrl.formStepForAction('upload')).toBeUndefined();
+    });
+
+    it('returns the matching step', () => {
+      const ctrl = makeController();
+      ctrl._workspace = {
+        dashboardConfiguration: {
+          webviewConfig: '{"form":[{"page_action":"upload"},{"page_action":"submit"}]}',
+        },
+      };
+      expect(ctrl.formStepForAction('upload').page_action).toBe('upload');
+    });
+
+    it('returns undefined for unknown action', () => {
+      const ctrl = makeController();
+      ctrl._workspace = {
+        dashboardConfiguration: { webviewConfig: '{"form":[{"page_action":"upload"}]}' },
+      };
+      expect(ctrl.formStepForAction('unknown')).toBeUndefined();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // handleCaptureClose
+  // -------------------------------------------------------------------------
+
+  describe('handleCaptureClose', () => {
+    it('navigates to chainedCustomDocument when activeChainedDocument is set', () => {
+      const ctrl = makeController();
+      ctrl._activeChainedDocument = { key: 'doc' };
+      ctrl.goToStep(DataleonFlowStep.document);
+      ctrl.handleCaptureClose();
+      expect(ctrl.currentStep).toBe(DataleonFlowStep.chainedCustomDocument);
+    });
+
+    it('calls previousStep in normal document flow', () => {
+      const ctrl = makeController();
+      const initialIndex = ctrl.currentIndex;
+      ctrl.nextStep();
+      const indexBeforeClose = ctrl.currentIndex;
+      ctrl.handleCaptureClose();
+      expect(ctrl.currentIndex).toBe(indexBeforeClose - 1);
+    });
+
+    it('navigates to documentType for world-country passport', () => {
+      const ctrl = makeController();
+      ctrl._documentType = 'passport';
+      ctrl._documentCountry = '';
+      ctrl._workspace = {
+        dashboardConfiguration: { kycCountries: { passport: [{ key: 'world' }] } },
+      };
+      ctrl.goToStep(DataleonFlowStep.document);
+      ctrl.handleCaptureClose();
+      expect(ctrl.currentStep).toBe(DataleonFlowStep.documentType);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // saveStepResult
+  // -------------------------------------------------------------------------
+
+  describe('saveStepResult', () => {
+    it('stores and retrieves step results', () => {
+      const ctrl = makeController();
+      ctrl.saveStepResult('welcome', { seen: true });
+      expect(ctrl.stepResults.get('welcome')).toEqual({ seen: true });
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // NC-04 — fetchConfig error message sanitization
+  // -------------------------------------------------------------------------
+
+  describe('fetchConfig error handling — NC-04', () => {
+    it('uses e.message not e.toString()', async () => {
+      const ctrl = makeController({
+        apiService: {
+          fetchRequestConfig: jest.fn().mockRejectedValue(new Error('Connection refused')),
+          fetchContentsConfig: jest.fn().mockResolvedValue({}),
+          dispose: jest.fn(),
+        },
+      });
+      await ctrl.fetchConfig();
+      expect(ctrl.configErrorMessage).toBe('Connection refused');
+      expect(ctrl.configErrorMessage).not.toMatch(/^Error:/);
+    });
+
+    it('uses generic fallback when error has no message', async () => {
+      const ctrl = makeController({
+        apiService: {
+          fetchRequestConfig: jest.fn().mockRejectedValue({}),
+          fetchContentsConfig: jest.fn().mockResolvedValue({}),
+          dispose: jest.fn(),
+        },
+      });
+      await ctrl.fetchConfig();
+      expect(ctrl.configErrorMessage).toBe('An error occurred');
+    });
+
+    it('navigates to alreadyProcessed on 403', async () => {
+      const { DataleonApiException } = require('../../src/services/DataleonApiService');
+      const ctrl = makeController({
+        apiService: {
+          fetchRequestConfig: jest.fn().mockRejectedValue(new DataleonApiException('Forbidden', 403)),
+          fetchContentsConfig: jest.fn().mockResolvedValue({}),
+          dispose: jest.fn(),
+        },
+      });
+      await ctrl.fetchConfig();
+      expect(ctrl.currentStep).toBe(DataleonFlowStep.alreadyProcessed);
+    });
+
+    it('navigates to error step for non-403 api error', async () => {
+      const { DataleonApiException } = require('../../src/services/DataleonApiService');
+      const ctrl = makeController({
+        apiService: {
+          fetchRequestConfig: jest.fn().mockRejectedValue(new DataleonApiException('Server error', 500)),
+          fetchContentsConfig: jest.fn().mockResolvedValue({}),
+          dispose: jest.fn(),
+        },
+      });
+      await ctrl.fetchConfig();
+      expect(ctrl.currentStep).toBe(DataleonFlowStep.error);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // NC-07 — _loadCustomFonts font URL origin validation
+  // -------------------------------------------------------------------------
+
+  describe('_loadCustomFonts — NC-07', () => {
+    it('returns early when customFontEnabled is false', async () => {
+      const ctrl = makeController();
+      ctrl._workspace = { dashboardConfiguration: { customFontEnabled: false, fontNormalKey: 'font.ttf' } };
+      await ctrl._loadCustomFonts();
+      expect(ctrl.customFontFamily).toBeNull();
+    });
+
+    it('returns early when fontNormalKey is missing', async () => {
+      const ctrl = makeController();
+      ctrl._workspace = { dashboardConfiguration: { customFontEnabled: true } };
+      await ctrl._loadCustomFonts();
+      expect(ctrl.customFontFamily).toBeNull();
+    });
+
+    it('returns early when fontNormalKey is whitespace only', async () => {
+      const ctrl = makeController();
+      ctrl._workspace = { dashboardConfiguration: { customFontEnabled: true, fontNormalKey: '   ' } };
+      await ctrl._loadCustomFonts();
+      expect(ctrl.customFontFamily).toBeNull();
+    });
+
+    it('rejects external URL from disallowed origin', async () => {
+      const ctrl = makeController();
+      ctrl._workspace = {
+        dashboardConfiguration: {
+          customFontEnabled: true,
+          fontNormalKey: 'https://evil.com/malicious.ttf',
+        },
+      };
+      await ctrl._loadCustomFonts();
+      expect(ctrl.customFontFamily).toBeNull();
+    });
+
+    it('returns early when expo-font is not available', async () => {
+      const ctrl = makeController();
+      ctrl._workspace = {
+        dashboardConfiguration: {
+          customFontEnabled: true,
+          fontNormalKey: 'https://customer-assets.eu-west-1.dataleon.ai/font.ttf',
+        },
+      };
+      await ctrl._loadCustomFonts();
+      expect(ctrl.customFontFamily).toBeNull();
     });
   });
 });

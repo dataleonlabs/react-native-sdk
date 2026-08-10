@@ -5,7 +5,7 @@ import { DataleonConfig } from '../../src/core/DataleonConfig';
 import { DataleonFlowStep } from '../../src/flow/DataleonFlowStep';
 import { makeMockController } from '../helpers/mockController';
 
-const cfg = new DataleonConfig({ sessionId: 's', apiKey: 'k' });
+const cfg = new DataleonConfig({ sessionId: 's', token: 'tok' });
 
 describe('DataleonFlowScreen', () => {
   it('renders with external controller (loading)', () => {
@@ -99,6 +99,26 @@ describe('DataleonFlowScreen', () => {
       documentCountry: 'FR',
       dashboardConfiguration: { kycDocumentTypeActivation: {} },
       uploadedFiles: new Map(),
+    });
+    let tree;
+    act(() => {
+      tree = renderer.create(
+        <DataleonFlowScreen config={cfg} controller={ctrl} onResult={jest.fn()} />,
+      );
+    });
+    expect(tree).toBeDefined();
+    act(() => { tree.unmount(); });
+  });
+
+  it('renders chained custom document step', () => {
+    const ctrl = makeMockController({
+      currentStep: DataleonFlowStep.chainedCustomDocument,
+      activeChainedDocument: {
+        key: 'custom_tax',
+        displayNameFR: 'Document fiscal',
+        proposedOptions: [{ id: '1', label: 'Avis d imposition', order: 1 }],
+        uploadEnabled: true,
+      },
     });
     let tree;
     act(() => {

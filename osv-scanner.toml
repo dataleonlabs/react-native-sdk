@@ -1,0 +1,22 @@
+# Registre des exceptions OSV-Scanner — ISO 27001:2026 A.8.8
+#
+# Pendant Trivy (.trivyignore) et npm audit (scripts/audit-gate.mjs) : OSV-Scanner
+# a son propre format de configuration. Les trois registres doivent rester
+# synchronisés — toute exception ajoutée ici doit l'être aussi dans .trivyignore.
+#
+# Voir .trivyignore pour la justification détaillée.
+
+# --- image-size (DoS via parsers ICNS / JXL / HEIF) ---------------------------
+# Chaîne : react-native > @react-native/community-cli-plugin > metro > image-size@1.2.1
+# Dépendance du bundler Metro : utilisée au build uniquement, jamais embarquée
+# dans le paquet publié (champ "files" de package.json = index.js + src/).
+# Aucune version corrigée publiée à ce jour.
+[[IgnoredVulns]]
+id = "GHSA-5p2g-fcmc-qvqq"
+ignoreUntil = 2026-11-10
+reason = "image-size (DoS parsers JXL/HEIF) — dependance de build de Metro, non embarquee dans le paquet publie ; aucun correctif disponible."
+
+[[IgnoredVulns]]
+id = "GHSA-w3rx-r6r6-pgpr"
+ignoreUntil = 2026-11-10
+reason = "image-size (DoS parser ICNS) — dependance de build de Metro, non embarquee dans le paquet publie ; aucun correctif disponible."

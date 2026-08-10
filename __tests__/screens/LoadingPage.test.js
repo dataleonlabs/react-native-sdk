@@ -43,4 +43,13 @@ describe('LoadingPage', () => {
     act(() => { jest.advanceTimersByTime(5000); });
     act(() => { tree.unmount(); });
   });
+
+  it('applies custom font family', () => {
+    const ctrl = makeMockController({ progress: 20, customFontFamily: 'Roboto' });
+    let tree;
+    act(() => { tree = renderer.create(<LoadingPage controller={ctrl} />); });
+    act(() => { jest.advanceTimersByTime(32); });
+    expect(tree.toJSON()).toBeTruthy();
+    act(() => { tree.unmount(); });
+  });
 });

@@ -147,7 +147,7 @@ describe('CameraCapturePage - rendering', () => {
 });
 
 describe('CameraCapturePage - close button', () => {
-  it('triggers previousStep', () => {
+  it('delegates close to handleCaptureClose', () => {
     const ctrl = makeCtrl();
     let tree;
     act(() => { tree = renderer.create(<CameraCapturePage controller={ctrl} CameraComponent={SimpleMockCamera} />); });
@@ -158,11 +158,11 @@ describe('CameraCapturePage - close button', () => {
         act(() => { t.props.onPress(); });
       } catch { /* skip non-pressable */ }
     }
-    expect(ctrl.previousStep).toHaveBeenCalled();
+    expect(ctrl.handleCaptureClose).toHaveBeenCalled();
     act(() => { tree.unmount(); });
   });
 
-  it('passport with world country does double previousStep', () => {
+  it('keeps close behavior delegated even for passport world country', () => {
     const ctrl = makeCtrl({
       documentType: 'passport',
       hasWorldCountryForDocType: jest.fn(() => true),
@@ -173,7 +173,7 @@ describe('CameraCapturePage - close button', () => {
     for (const t of touchables) {
       try { act(() => { t.props.onPress(); }); } catch { /* skip */ }
     }
-    expect(ctrl.previousStep).toHaveBeenCalledTimes(2);
+    expect(ctrl.handleCaptureClose).toHaveBeenCalledTimes(1);
     act(() => { tree.unmount(); });
   });
 });

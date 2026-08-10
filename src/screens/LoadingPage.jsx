@@ -6,6 +6,8 @@ const LoadingPage = ({ controller }) => {
   const displayRef = useRef(0);
   const timerRef = useRef();
 
+  const ff = controller.customFontFamily ? { fontFamily: controller.customFontFamily } : null;
+
   useEffect(() => {
     timerRef.current = setInterval(() => {
       const target = controller.progress;
@@ -32,11 +34,11 @@ const LoadingPage = ({ controller }) => {
           <View style={[styles.barFill, { flex: progressFraction }]} />
           <View style={{ flex: 1 - progressFraction }} />
         </View>
-        <Text style={styles.percentage}>{Math.round(displayProgress)}%</Text>
+        <Text style={[styles.percentage, ff]}>{Math.round(displayProgress)}%</Text>
       </View>
-      <Text style={styles.disclaimer}>
+      <Text style={[styles.disclaimer, ff]}>
         {'Cette opération est effectuée via la plateforme certifiée et sécurisée '}
-        <Text style={styles.disclaimerBold}>Dataleon</Text>
+        <Text style={[styles.disclaimerBold, ff]}>Dataleon</Text>
       </Text>
     </View>
   );

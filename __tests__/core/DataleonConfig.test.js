@@ -1,47 +1,50 @@
 import { DataleonConfig } from '../../src/core/DataleonConfig';
 
 describe('DataleonConfig', () => {
-  it('stores sessionId and apiKey', () => {
-    const cfg = new DataleonConfig({ sessionId: 'sid-1', apiKey: 'key-1' });
+  it('stores sessionId and token', () => {
+    const cfg = new DataleonConfig({ sessionId: 'sid-1', token: 'tok-1' });
     expect(cfg.sessionId).toBe('sid-1');
-    expect(cfg.apiKey).toBe('key-1');
+    expect(cfg.token).toBe('tok-1');
   });
 
-  it('defaults appVersion to 1.0.1', () => {
-    const cfg = new DataleonConfig({ sessionId: 's', apiKey: 'k' });
-    expect(cfg.appVersion).toBe('1.0.1');
+  it('defaults appVersion to 2.0.0', () => {
+    const cfg = new DataleonConfig({ sessionId: 's', token: 't' });
+    expect(cfg.appVersion).toBe('2.0.0');
   });
 
   it('allows custom appVersion', () => {
-    const cfg = new DataleonConfig({ sessionId: 's', apiKey: 'k', appVersion: '2.0.0' });
+    const cfg = new DataleonConfig({ sessionId: 's', token: 't', appVersion: '2.0.0' });
     expect(cfg.appVersion).toBe('2.0.0');
   });
 
   it('stores optional fields', () => {
     const cfg = new DataleonConfig({
       sessionId: 's',
-      apiKey: 'k',
+      token: 't',
+      accountTenant: 'tenant-123',
       apiBaseUrl: 'https://custom.api',
       uploadBucket: 'my-bucket',
     });
+    expect(cfg.accountTenant).toBe('tenant-123');
     expect(cfg.apiBaseUrl).toBe('https://custom.api');
     expect(cfg.uploadBucket).toBe('my-bucket');
   });
 
   describe('sessionToken', () => {
-    it('defaults to sessionId', () => {
-      const cfg = new DataleonConfig({ sessionId: 'abc', apiKey: 'k' });
-      expect(cfg.sessionToken).toBe('abc');
+    it('returns provided token', () => {
+      const cfg = new DataleonConfig({ sessionId: 'abc', token: 'tok' });
+      expect(cfg.sessionToken).toBe('tok');
     });
 
-    it('can be set and get', () => {
-      const cfg = new DataleonConfig({ sessionId: 'abc', apiKey: 'k' });
+    it('can be set and get through alias', () => {
+      const cfg = new DataleonConfig({ sessionId: 'abc', token: 'old-token' });
       cfg.sessionToken = 'new-token';
       expect(cfg.sessionToken).toBe('new-token');
+      expect(cfg.token).toBe('new-token');
     });
 
-    it('returns custom token instead of sessionId', () => {
-      const cfg = new DataleonConfig({ sessionId: 'abc', apiKey: 'k' });
+    it('keeps sessionId independent from token', () => {
+      const cfg = new DataleonConfig({ sessionId: 'abc', token: 'initial' });
       cfg.sessionToken = 'tok';
       expect(cfg.sessionToken).toBe('tok');
       expect(cfg.sessionId).toBe('abc');
@@ -50,18 +53,75 @@ describe('DataleonConfig', () => {
 
   describe('baseUrl', () => {
     it('returns default url when apiBaseUrl is not set', () => {
-      const cfg = new DataleonConfig({ sessionId: 's', apiKey: 'k' });
+      const cfg = new DataleonConfig({ sessionId: 's', token: 't' });
       expect(cfg.baseUrl).toBe('https://inference.eu-west-1.dataleon.ai');
     });
 
     it('returns default url when apiBaseUrl is empty', () => {
-      const cfg = new DataleonConfig({ sessionId: 's', apiKey: 'k', apiBaseUrl: '' });
+      const cfg = new DataleonConfig({ sessionId: 's', token: 't', apiBaseUrl: '' });
       expect(cfg.baseUrl).toBe('https://inference.eu-west-1.dataleon.ai');
     });
 
     it('returns custom apiBaseUrl', () => {
-      const cfg = new DataleonConfig({ sessionId: 's', apiKey: 'k', apiBaseUrl: 'https://api.test' });
+      const cfg = new DataleonConfig({ sessionId: 's', token: 't', apiBaseUrl: 'https://api.test' });
       expect(cfg.baseUrl).toBe('https://api.test');
+    });
+  });
+
+  describe('initialLanguage', () => {
+    it('defaults to undefined', () => {
+      const cfg = new DataleonConfig({ sessionId: 's', token: 't' });
+      expect(cfg.initialLanguage).toBeUndefined();
+    });
+
+    it('stores provided initialLanguage', () => {
+      const cfg = new DataleonConfig({ sessionId: 's', token: 't', initialLanguage: 'en' });
+      expect(cfg.initialLanguage).toBe('en');
+    });
+  });
+
+  describe('accountTenantHeader', () => {
+    it('returns null when accountTenant is not set', () => {
+      const cfg = new DataleonConfig({ sessionId: 's', token: 't' });
+      expect(cfg.accountTenantHeader).toBeNull();
+    });
+
+    it('returns null when accountTenant is empty', () => {
+      const cfg = new DataleonConfig({ sessionId: 's', token: 't', accountTenant: '' });
+      expect(cfg.accountTenantHeader).toBeNull();
+    });
+
+    it('returns trimmed accountTenant when set', () => {
+      const cfg = new DataleonConfig({ sessionId: 's', token: 't', accountTenant: '  tenant-x  ' });
+      expect(cfg.accountTenantHeader).toBe('tenant-x');
+    });
+  });
+
+  describe('apiBaseUrl HTTPS validation — NC-01', () => {
+    it('accepts https:// URL without throwing', () => {
+      expect(
+        () => new DataleonConfig({ sessionId: 's', token: 't', apiBaseUrl: 'https://api.example.com' }),
+      ).not.toThrow();
+    });
+
+    it('throws for http:// URL', () => {
+      expect(
+        () => new DataleonConfig({ sessionId: 's', token: 't', apiBaseUrl: 'http://api.example.com' }),
+      ).toThrow('[Dataleon] apiBaseUrl must use HTTPS');
+    });
+
+    it('throws for ftp:// URL', () => {
+      expect(
+        () => new DataleonConfig({ sessionId: 's', token: 't', apiBaseUrl: 'ftp://api.example.com' }),
+      ).toThrow('[Dataleon] apiBaseUrl must use HTTPS');
+    });
+
+    it('accepts undefined apiBaseUrl without throwing', () => {
+      expect(() => new DataleonConfig({ sessionId: 's', token: 't' })).not.toThrow();
+    });
+
+    it('accepts empty string apiBaseUrl without throwing', () => {
+      expect(() => new DataleonConfig({ sessionId: 's', token: 't', apiBaseUrl: '' })).not.toThrow();
     });
   });
 });

@@ -146,6 +146,14 @@ export const IconFileText = ({ size = 20, color = '#60A5FA' }) => (
   </Svg>
 );
 
+export const IconUploadCloud = ({ size = 24, color = '#475569' }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path d="M6.5 18.25a4.75 4.75 0 010-9.5c.26 0 .51.02.76.06A5.75 5.75 0 0118.3 10.6a3.9 3.9 0 01-.3 7.65H6.5z" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+    <Path d="M12 15.5V9.8" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+    <Path d="M9.65 11.95L12 9.6l2.35 2.35" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+  </Svg>
+);
+
 export const IconHand = ({ size = 20, color = '#F97316' }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
     <Path d="M18 11V6a2 2 0 00-4 0M14 10V4a2 2 0 00-4 0v6M10 10.5V5a2 2 0 00-4 0v9" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
@@ -177,5 +185,13 @@ export const IconDriverLicense = ({ size = 24, color = '#6366F1' }) => (
     <Path d="M4 18c0-1.5 1.5-2.5 4-2.5s4 1 4 2.5" stroke={color} strokeWidth={1.5} strokeLinecap="round" />
     <Line x1="15" y1="9" x2="20" y2="9" stroke={color} strokeWidth={1.5} strokeLinecap="round" />
     <Line x1="15" y1="13" x2="19" y2="13" stroke={color} strokeWidth={1.5} strokeLinecap="round" />
+  </Svg>
+);
+
+export const IconInfoOutline = ({ size = 20, color = '#6B7280' }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Circle cx="12" cy="12" r="10" stroke={color} strokeWidth={2} />
+    <Line x1="12" y1="16" x2="12" y2="12" stroke={color} strokeWidth={2} strokeLinecap="round" />
+    <Line x1="12" y1="8" x2="12.01" y2="8" stroke={color} strokeWidth={2} strokeLinecap="round" />
   </Svg>
 );

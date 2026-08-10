@@ -1,0 +1,6 @@
+# Gitleaks configuration
+# Docs: https://github.com/gitleaks/gitleaks#configuration
+
+# Use gitleaks' built-in ruleset to detect secrets across the repo.
+[extend]
+useDefault = true

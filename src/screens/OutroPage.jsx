@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  View, Text, TouchableOpacity, Image, StyleSheet, Linking, Platform,
+  View, Text, TouchableOpacity, StyleSheet, Linking, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t } from '../i18n/localizations';
 import { parseColor } from '../utils/color';
-import { IconBack, IconCheck, IconZap } from '../components/Icons';
+import { IconCheck } from '../components/Icons';
+import DataleonHeader from '../widgets/DataleonHeader';
 
 function docNameForPhase(phase) {
   switch (phase) {
@@ -29,24 +30,45 @@ const OutroPage = ({ controller }) => {
   const dash = ctrl.dashboardConfiguration;
   const buttonColor = parseColor(dash.buttonColor, '#111827');
   const buttonTextColor = parseColor(dash.buttonTextColor, '#FFFFFF');
-  const logoUrl = dash.logo ?? dash.logoURLApp;
+
+  const adConfig = ctrl.advancedDesignConfiguration ?? {};
+  const uniformColor = adConfig.uniformPrincipalColor === true;
+  const ff = ctrl.customFontFamily ? { fontFamily: ctrl.customFontFamily } : null;
+  const hasChained = ctrl.hasCompletedChainedCustomDocuments === true;
+
+  const wcStr = (key) => {
+    const val = ctrl.webviewConfig[key];
+    return typeof val === 'string' ? val.trim() : '';
+  };
 
   const outroTitle = (() => {
+    if (hasChained) {
+      if (wcStr('chainedDocument_outro_title')) return wcStr('chainedDocument_outro_title');
+      if (wcStr('outro_title')) return wcStr('outro_title');
+      return tr('outroStep.title') || 'Merci !';
+    }
     const wc = ctrl.webviewConfig;
     const outro = wc.outro;
     if (outro && typeof outro === 'object') {
       const title = outro.title;
-      if (typeof title === 'string' && title.length > 0) return title;
+      if (typeof title === 'string' && title.trim().length > 0) return title.trim();
     }
-    return 'Merci !';
+    if (wcStr('outro_title')) return wcStr('outro_title');
+    return tr('outroStep.title') || 'Merci !';
   })();
 
   const outroDescription = (() => {
+    if (hasChained) {
+      if (wcStr('chainedDocument_outro_description')) return wcStr('chainedDocument_outro_description');
+      if (wcStr('outro_description')) return wcStr('outro_description');
+      return tr('outroStep.description');
+    }
+    if (wcStr('outro_description')) return wcStr('outro_description');
     const wc = ctrl.webviewConfig;
     const outro = wc.outro;
     if (outro && typeof outro === 'object') {
       const desc = outro.description;
-      if (typeof desc === 'string' && desc.length > 0) return desc;
+      if (typeof desc === 'string' && desc.trim().length > 0) return desc.trim();
     }
     return tr('outroStep.description');
   })();
@@ -57,15 +79,31 @@ const OutroPage = ({ controller }) => {
     const names = [];
     const forceTotalDocument = [];
 
-    for (const phase of ['front', 'back', 'face']) {
-      const file = ctrl.uploadedFiles.get(phase);
-      if (!file) continue;
-      const originalName = file.name ?? '';
-      const url = file.url ?? '';
-      const documentName = docNameForPhase(phase);
-      urls.push(`${url}?filename=${originalName}`);
-      names.push(documentName);
-      forceTotalDocument.push(documentName);
+    const filesByDocument = ctrl.uploadedFilesByDocument;
+    if (filesByDocument instanceof Map && filesByDocument.size > 0) {
+      for (const documentFiles of filesByDocument.values()) {
+        for (const phase of ['front', 'back', 'face']) {
+          const file = documentFiles.get?.(phase) ?? documentFiles[phase];
+          if (!file) continue;
+          const originalName = file.name ?? '';
+          const url = file.url ?? '';
+          const documentName = docNameForPhase(phase);
+          urls.push(`${url}?filename=${originalName}`);
+          names.push(documentName);
+          forceTotalDocument.push(documentName);
+        }
+      }
+    } else {
+      for (const phase of ['front', 'back', 'face']) {
+        const file = ctrl.uploadedFiles.get(phase);
+        if (!file) continue;
+        const originalName = file.name ?? '';
+        const url = file.url ?? '';
+        const documentName = docNameForPhase(phase);
+        urls.push(`${url}?filename=${originalName}`);
+        names.push(documentName);
+        forceTotalDocument.push(documentName);
+      }
     }
 
     const payload = {
@@ -152,45 +190,33 @@ const OutroPage = ({ controller }) => {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => ctrl.previousStep()}>
-          <IconBack size={20} color="#111827" />
-        </TouchableOpacity>
-        <View style={{ width: 12 }} />
-        {logoUrl ? (
-          <Image
-            source={{ uri: logoUrl }}
-            style={{ height: 28, width: 112 }}
-            resizeMode="contain"
-          />
-        ) : null}
-      </View>
+      <DataleonHeader controller={ctrl} onBack={() => ctrl.previousStep()} />
 
       <View style={{ flex: 1 }} />
 
-      <View style={styles.iconCircle}>
-        <IconCheck size={40} color="#059669" />
+      <View style={[styles.iconCircle, uniformColor && { backgroundColor: buttonColor + '1F' }]}>
+        <IconCheck size={40} color={uniformColor ? buttonColor : '#059669'} />
       </View>
       <View style={{ height: 28 }} />
-      <Text style={styles.title}>{outroTitle}</Text>
+      <Text style={[styles.title, ff]}>{outroTitle}</Text>
       <View style={{ height: 14 }} />
-      <Text style={styles.description}>
+      <Text style={[styles.description, ff]}>
         {submitting ? tr('outroStep.submitting') : outroDescription}
       </Text>
       <View style={{ height: 24 }} />
 
       {submitting && (
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: '60%' }]} />
+        <View style={[styles.progressTrack, uniformColor && { backgroundColor: buttonColor + '33' }]}>
+          <View style={[styles.progressFill, { width: '60%', backgroundColor: uniformColor ? buttonColor : '#3B82F6' }]} />
         </View>
       )}
 
       {!submitting && errorMessage ? (
-        <Text style={styles.errorText}>{errorMessage}</Text>
+        <Text style={[styles.errorText, ff]}>{errorMessage}</Text>
       ) : null}
 
       {remainingSeconds != null && submitted && (
-        <Text style={styles.redirectText}>
+        <Text style={[styles.redirectText, ff]}>
           {tr('outroStep.redirect', { seconds: `${remainingSeconds}` })}
         </Text>
       )}
@@ -203,7 +229,7 @@ const OutroPage = ({ controller }) => {
           onPress={submitFinalDocuments}
           activeOpacity={0.8}
         >
-          <Text style={styles.retryButtonText}>{tr('outroStep.retry')}</Text>
+          <Text style={[styles.retryButtonText, ff]}>{tr('outroStep.retry')}</Text>
         </TouchableOpacity>
       ) : null}
 
@@ -212,7 +238,7 @@ const OutroPage = ({ controller }) => {
         onPress={() => { if (!submitting) ctrl.finish(); }}
         activeOpacity={0.8}
       >
-        <Text style={[styles.closeButtonText, { color: buttonTextColor }]}>
+        <Text style={[styles.closeButtonText, { color: buttonTextColor }, ff]}>
           {tr('outroStep.close')}
         </Text>
       </TouchableOpacity>
@@ -222,11 +248,6 @@ const OutroPage = ({ controller }) => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#FFF', paddingHorizontal: 24 },
-  header: { flexDirection: 'row', alignItems: 'center', paddingTop: 16 },
-  backBtn: {
-    width: 40, height: 40, borderRadius: 12, backgroundColor: '#F3F4F6',
-    alignItems: 'center', justifyContent: 'center',
-  },
   iconCircle: {
     width: 80, height: 80, borderRadius: 40, backgroundColor: '#ECFDF5',
     alignItems: 'center', justifyContent: 'center', alignSelf: 'center',
@@ -242,12 +263,12 @@ const styles = StyleSheet.create({
   errorText: { color: '#B91C1C', fontSize: 14, textAlign: 'center', lineHeight: 20 },
   redirectText: { fontSize: 14, color: '#9CA3AF', textAlign: 'center', marginTop: 14 },
   retryButton: {
-    height: 54, borderRadius: 14, borderWidth: 1, borderColor: '#D1D5DB',
+    height: 54, borderRadius: 8, borderWidth: 1, borderColor: '#D1D5DB',
     alignItems: 'center', justifyContent: 'center', marginBottom: 12,
   },
   retryButtonText: { fontSize: 15, fontWeight: '600', color: '#111827' },
   closeButton: {
-    height: 54, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 32,
+    height: 54, borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginBottom: 32,
     ...Platform.select({ ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 6 }, android: { elevation: 3 } }),
   },
   closeButtonText: { fontSize: 16, fontWeight: '600' },

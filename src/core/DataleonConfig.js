@@ -1,19 +1,31 @@
 export class DataleonConfig {
   constructor(params) {
     this.sessionId = params.sessionId;
-    this.apiKey = params.apiKey;
+    this.token = params.token;
+    this.accountTenant = params.accountTenant;
+    if (params.apiBaseUrl && !params.apiBaseUrl.startsWith('https://')) {
+      throw new Error('[Dataleon] apiBaseUrl must use HTTPS');
+    }
     this.apiBaseUrl = params.apiBaseUrl;
     this.uploadBucket = params.uploadBucket;
-    this.appVersion = params.appVersion ?? '1.0.1';
-    this._sessionToken = undefined;
+    this.appVersion = params.appVersion ?? '2.0.0';
+    this.initialLanguage = params.initialLanguage;
+    this.pinnedCertificates = Array.isArray(params.pinnedCertificates) ? params.pinnedCertificates : null;
   }
 
   get sessionToken() {
-    return this._sessionToken ?? this.sessionId;
+    return this.token;
   }
 
   set sessionToken(token) {
-    this._sessionToken = token;
+    this.token = token;
+  }
+
+  get accountTenantHeader() {
+    if (typeof this.accountTenant === 'string' && this.accountTenant.trim().length > 0) {
+      return this.accountTenant.trim();
+    }
+    return null;
   }
 
   get baseUrl() {

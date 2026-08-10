@@ -10,6 +10,8 @@ describe('DataleonFlowStep', () => {
     expect(DataleonFlowStep.documentType).toBe('documentType');
     expect(DataleonFlowStep.documentCountry).toBe('documentCountry');
     expect(DataleonFlowStep.document).toBe('document');
+    expect(DataleonFlowStep.chainedDocumentIntro).toBe('chainedDocumentIntro');
+    expect(DataleonFlowStep.chainedCustomDocument).toBe('chainedCustomDocument');
     expect(DataleonFlowStep.selfie).toBe('selfie');
     expect(DataleonFlowStep.review).toBe('review');
     expect(DataleonFlowStep.submitting).toBe('submitting');
@@ -20,14 +22,14 @@ describe('DataleonFlowStep', () => {
     expect(Object.isFrozen(DataleonFlowStep)).toBe(true);
   });
 
-  it('has 12 steps', () => {
-    expect(Object.keys(DataleonFlowStep)).toHaveLength(12);
+  it('has 14 steps', () => {
+    expect(Object.keys(DataleonFlowStep)).toHaveLength(14);
   });
 });
 
 describe('DEFAULT_FLOW_STEPS', () => {
-  it('is an array of 12 steps', () => {
-    expect(DEFAULT_FLOW_STEPS).toHaveLength(12);
+  it('is an array of 14 steps', () => {
+    expect(DEFAULT_FLOW_STEPS).toHaveLength(14);
   });
 
   it('starts with loading', () => {

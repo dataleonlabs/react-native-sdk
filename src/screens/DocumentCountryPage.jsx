@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import {
-  View, Text, TouchableOpacity, TextInput, FlatList, Image,
+  View, Text, TouchableOpacity, TextInput, FlatList,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t } from '../i18n/localizations';
-import { IconBack, IconSearch, IconChevronRight, IconZap } from '../components/Icons';
+import { parseColor } from '../utils/color';
+import { IconSearch, IconChevronRight } from '../components/Icons';
+import { DataleonFlowStep } from '../flow/DataleonFlowStep';
+import DataleonHeader from '../widgets/DataleonHeader';
 
 const COUNTRY_NAMES = {
   AF: 'Afghanistan', ZA: 'Afrique du Sud', AL: 'Albanie', DZ: 'Algérie', DE: 'Allemagne',
@@ -104,14 +107,17 @@ function countryFlag(code) {
 
 const DocumentCountryPage = ({ controller }) => {
   const [search, setSearch] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const lang = controller.languageCode;
   const tr = (key) => t(lang, key);
   const dash = controller.dashboardConfiguration;
-  const logoUrl = dash.logo ?? dash.logoURLApp;
-  const logoHeight = dash.logoHeight ?? 24;
+  const adConfig = controller.advancedDesignConfiguration ?? {};
+  const uniformColor = adConfig.uniformPrincipalColor === true;
+  const buttonColor = parseColor(dash.buttonColor, '#111827');
+  const ff = controller.customFontFamily ? { fontFamily: controller.customFontFamily } : null;
 
   const selectedDocumentType = controller.documentType;
-  const customCountries = controller.selectedCustomDocument?.countries;
+  const customCountries = controller.activeChainedDocument?.countries ?? controller.selectedCustomDocument?.countries;
   const kycCountries = dash.kycCountries;
   const countriesSource =
     customCountries ??
@@ -142,36 +148,34 @@ const DocumentCountryPage = ({ controller }) => {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => controller.previousStep()}>
-          <IconBack size={20} color="#111827" />
-        </TouchableOpacity>
-        <View style={{ width: 8 }} />
-        {logoUrl ? (
-          <Image
-            source={{ uri: logoUrl }}
-            style={{ height: logoHeight, width: logoHeight * 3 }}
-            resizeMode="contain"
-          />
-        ) : (
-          <View style={styles.logoFallback}>
-            <IconZap size={16} color="#FFF" />
-          </View>
-        )}
-      </View>
+      <DataleonHeader
+        controller={controller}
+        onBack={() => {
+          if (controller.activeChainedDocument) {
+            controller.goToStep(DataleonFlowStep.chainedCustomDocument);
+            return;
+          }
+          controller.previousStep();
+        }}
+      />
 
       <View style={styles.content}>
-        <Text style={styles.title}>{tr('documentCountry.title')}</Text>
-        <Text style={styles.description}>{tr('documentCountry.description')}</Text>
+        <Text style={[styles.title, ff]}>{tr('documentCountry.title')}</Text>
+        <Text style={[styles.description, ff]}>{tr('documentCountry.description')}</Text>
 
-        <View style={styles.searchContainer}>
-          <IconSearch size={18} color="#9CA3AF" />
+        <View style={[
+          styles.searchContainer,
+          searchFocused && uniformColor && { borderColor: buttonColor },
+        ]}>
+          <IconSearch size={18} color={searchFocused && uniformColor ? buttonColor : '#9CA3AF'} />
           <TextInput
-            style={styles.searchInput}
+            style={[styles.searchInput, ff]}
             placeholder={tr('documentCountry.searchPlaceholder')}
             placeholderTextColor="#9CA3AF"
             value={search}
             onChangeText={setSearch}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
           />
         </View>
 
@@ -189,12 +193,12 @@ const DocumentCountryPage = ({ controller }) => {
               activeOpacity={0.7}
             >
               <Text style={{ fontSize: 18 }}>{countryFlag(item)}</Text>
-              <Text style={styles.countryName}>{countryDisplayName(item)}</Text>
+              <Text style={[styles.countryName, ff]}>{countryDisplayName(item)}</Text>
               <IconChevronRight size={18} color="#9CA3AF" />
             </TouchableOpacity>
           )}
           ListEmptyComponent={
-            <Text style={styles.noResults}>{tr('documentCountry.noResults')}</Text>
+            <Text style={[styles.noResults, ff]}>{tr('documentCountry.noResults')}</Text>
           }
         />
       </View>
@@ -204,17 +208,6 @@ const DocumentCountryPage = ({ controller }) => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#FFF' },
-  header: {
-    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12,
-  },
-  backBtn: {
-    width: 40, height: 40, borderRadius: 12,  backgroundColor: '#F3F4F6',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  logoFallback: {
-    width: 36, height: 36, backgroundColor: '#111827', borderRadius: 10,
-    alignItems: 'center', justifyContent: 'center',
-  },
   content: { flex: 1, paddingHorizontal: 24, paddingTop: 8 },
   title: { fontSize: 24, fontWeight: '800', color: '#111827', lineHeight: 31, letterSpacing: -0.3 },
   description: { fontSize: 15, color: '#374151', lineHeight: 22, marginTop: 12 },

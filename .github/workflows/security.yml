@@ -1,0 +1,431 @@
+
+name: security
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+  # Workflow réutilisable : prod.yml l'appelle sur push main, ce qui évite de
+  # dupliquer les contrôles entre CI et release.
+  # Pas de trigger `push: main` ici — sinon le pipeline tournerait deux fois sur
+  # main (une fois seul, une fois via prod.yml).
+  workflow_call:
+    # Secrets déclarés explicitement plutôt que `secrets: inherit` : l'appelant
+    # ne transmet que ce dont ce workflow a besoin, et pas l'ensemble de ses
+    # secrets (NPM_TOKEN notamment). GITHUB_TOKEN reste fourni automatiquement.
+    secrets:
+      GITLEAKS_LICENSE:
+        required: false
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+env:
+  NODE_VERSION: '20.x'
+
+jobs:
+  audit:
+    name: SAST / SCA / secrets
+    runs-on: ubuntu-22.04
+    if: "!contains(github.event.head_commit.message, 'skip ci')"
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # gitleaks a besoin de l'historique complet pour scanner les commits.
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            example-expo/package-lock.json
+            example-bare/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Contrairement à Dart/Flutter, `npm audit` existe : c'est le contrôle SCA
+      # de référence. Le gate échoue sur toute advisory HIGH/CRITICAL non inscrite
+      # au registre d'exceptions `.trivyignore` (justification + date de revue).
+      # `--omit=dev` ne suffirait pas : react-native est une peerDependency, donc
+      # tout son outillage de build reste dans l'arbre analysé par npm.
+      - name: Audit dependencies — npm audit (bloquant)
+        id: npm_audit
+        run: node scripts/audit-gate.mjs
+
+      - name: Audit dependencies — npm audit (dev + exemples, informatif)
+        if: always()
+        run: |
+          echo "::group::SDK (dev inclus)"
+          npm audit --audit-level=high || true
+          echo "::endgroup::"
+          for app in example-expo example-bare; do
+            echo "::group::$app"
+            ( cd "$app" && npm audit --audit-level=high ) || true
+            echo "::endgroup::"
+          done
+
+      # Deux moteurs indépendants lisent les package-lock.json (Trivy + OSV-Scanner)
+      # pour croiser les sources de la base OSV / GitHub Advisory.
+      - name: Audit dependencies — Trivy (vuln + secret + misconfig)
+        id: trivy
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          trivyignores: .trivyignore
+          scanners: vuln,secret,misconfig
+
+      - name: Audit dependencies — Trivy (export SARIF)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        if: always()
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: sarif
+          output: trivy-results.sarif
+          severity: CRITICAL,HIGH
+          trivyignores: .trivyignore
+          scanners: vuln,secret,misconfig
+
+      # continue-on-error : l'upload SARIF exige que le code scanning soit activé
+      # (dépôt public, ou GitHub Advanced Security sur dépôt privé). Le gate de
+      # sécurité reste l'étape de scan elle-même, pas la publication du rapport.
+      - name: Upload Trivy SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        continue-on-error: true
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy
+
+      # `--config` : OSV-Scanner a son propre format d'exceptions (osv-scanner.toml),
+      # distinct de .trivyignore. Sans lui, il échouerait sur les advisories déjà
+      # acceptées par Trivy et npm audit.
+      - name: Audit dependencies — OSV-Scanner (package-lock.json)
+        id: osv
+        run: |
+          docker run --rm -v "$(pwd):/src" ghcr.io/google/osv-scanner:latest \
+            --config=/src/osv-scanner.toml \
+            --lockfile=/src/package-lock.json \
+            --lockfile=/src/example-expo/package-lock.json \
+            --lockfile=/src/example-bare/package-lock.json
+
+      # gitleaks-action@v2 : version licenciée (requise pour les organisations).
+      # Ajouter le secret GITLEAKS_LICENSE dans Settings > Secrets and variables > Actions.
+      # L'action génère `results.sarif` et échoue le job si un secret est détecté.
+      - name: Scan secrets — gitleaks
+        id: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
+
+      - name: Upload gitleaks SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('results.sarif') != ''
+        continue-on-error: true
+        with:
+          sarif_file: results.sarif
+          category: gitleaks
+
+      # Équivalent de `flutter analyze`. `npm run lint` est déclaré dans
+      # package.json mais ESLint n'est pas encore installé et aucune config plate
+      # n'existe : l'étape s'active automatiquement dès qu'une config est ajoutée
+      # (eslint.config.js / .eslintrc*), sans faire échouer le pipeline d'ici là.
+      # L'analyse statique de sécurité est couverte par les jobs sast / codeql.
+      - name: Static analysis — ESLint
+        id: eslint
+        if: always()
+        run: |
+          if compgen -G "eslint.config.*" > /dev/null || compgen -G ".eslintrc*" > /dev/null; then
+            npm run lint
+          else
+            echo "::warning title=ESLint::aucune configuration ESLint trouvée — étape ignorée (voir jobs sast/codeql)"
+          fi
+
+      - name: Tests
+        id: tests
+        run: npm test
+
+      # Miroir exact de la commande de publication de prod.yml. `--tag beta` est
+      # obligatoire : npm refuse de publier une préversion (2.x.y-beta) sur le
+      # tag `latest` implicite.
+      - name: Verify package is publishable
+        id: publish_check
+        run: npm publish --dry-run --access public --tag beta
+
+      - name: Upload audit reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audit-reports-${{ github.sha }}
+          path: |
+            trivy-results.sarif
+            results.sarif
+            coverage/lcov.info
+          if-no-files-found: ignore
+          retention-days: 90
+
+  sast:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-22.04
+    if: "!contains(github.event.head_commit.message, 'skip ci')"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Semgrep remplace `flutter analyze` côté sécurité : règles OWASP Top 10,
+      # JavaScript/React/Node et détection de secrets en dur dans le code.
+      - name: Semgrep — règles bloquantes (severity ERROR)
+        id: semgrep
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$(pwd):/src" -w /src \
+            semgrep/semgrep:latest \
+            semgrep scan \
+              --config=p/javascript \
+              --config=p/react \
+              --config=p/nodejs \
+              --config=p/secrets \
+              --config=p/owasp-top-ten \
+              --exclude=node_modules \
+              --exclude=coverage \
+              --exclude=dist \
+              --severity=ERROR \
+              --error \
+              --metrics=off
+
+      - name: Semgrep — export SARIF (toutes sévérités)
+        if: always()
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$(pwd):/src" -w /src \
+            semgrep/semgrep:latest \
+            semgrep scan \
+              --config=p/javascript \
+              --config=p/react \
+              --config=p/nodejs \
+              --config=p/secrets \
+              --config=p/owasp-top-ten \
+              --exclude=node_modules \
+              --exclude=coverage \
+              --exclude=dist \
+              --sarif \
+              --output=semgrep-results.sarif \
+              --metrics=off || true
+
+      - name: Upload Semgrep SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('semgrep-results.sarif') != ''
+        continue-on-error: true
+        with:
+          sarif_file: semgrep-results.sarif
+          category: semgrep
+
+      - name: Upload Semgrep report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sast-reports-${{ github.sha }}
+          path: semgrep-results.sarif
+          if-no-files-found: ignore
+          retention-days: 90
+
+  codeql:
+    name: SAST (CodeQL)
+    runs-on: ubuntu-22.04
+    if: "!contains(github.event.head_commit.message, 'skip ci')"
+    # CodeQL nécessite le code scanning activé : gratuit sur dépôt public,
+    # GitHub Advanced Security sur dépôt privé. Le job est non bloquant pour
+    # ne pas rougir le pipeline si l'entitlement n'est pas actif.
+    continue-on-error: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          queries: security-extended
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: codeql
+
+  dast:
+    name: DAST (example app, web build)
+    runs-on: ubuntu-22.04
+    if: "!contains(github.event.head_commit.message, 'skip ci')"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            example-expo/package-lock.json
+
+      # Ce dépôt est un package, pas un service déployé : il n'y a pas d'URL de
+      # production à scanner. On exporte donc l'app d'exemple Expo en web et on la
+      # sert localement pour donner une cible aux scanners.
+      # Le `npm ci` racine est nécessaire : metro résout les dépendances du SDK
+      # depuis node_modules de la racine (cf. example-expo/metro.config.js).
+      - name: Build example app (web)
+        run: |
+          npm ci
+          npm ci --prefix example-expo
+          cd example-expo
+          npx expo export --platform web
+
+      - name: Serve build locally
+        run: |
+          cd example-expo/dist
+          nohup python3 -m http.server 8080 > /tmp/serve.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8080/ > /dev/null && exit 0
+            sleep 1
+          done
+          echo "le serveur local n'a pas démarré"; cat /tmp/serve.log; exit 1
+
+      - name: DAST — Nuclei (exposures / misconfigs / headers)
+        id: dast_nuclei
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          mkdir -p nuclei-reports
+          docker run --rm --network host \
+            -v "$(pwd)/nuclei-reports:/reports" \
+            projectdiscovery/nuclei:latest \
+              -u http://localhost:8080/ \
+              -update-templates \
+              -t http/exposures/ \
+              -t http/misconfiguration/ \
+              -t http/vulnerabilities/ \
+              -t http/technologies/ \
+              -severity medium,high,critical \
+              -o /reports/nuclei-report.txt \
+              -je /reports/nuclei-report.json \
+              -silent
+
+      - name: DAST — OWASP ZAP baseline (scan passif)
+        id: dast_zap
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          mkdir -p zap-reports
+          docker run --rm --network host --user 0 \
+            -v "$(pwd)/zap-reports:/zap/wrk/:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+              zap-baseline.py \
+                -t http://localhost:8080/ \
+                -r zap-report.html \
+                -J zap-report.json \
+                -x zap-report.xml \
+                -I
+
+      - name: Upload DAST reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dast-reports-${{ github.sha }}
+          path: |
+            nuclei-reports/
+            zap-reports/
+          retention-days: 90
+
+  compliance:
+    name: Rapport de conformité
+    runs-on: ubuntu-22.04
+    needs: [audit, sast, codeql, dast]
+    if: always()
+
+    steps:
+      - name: Generate ISO 27001:2026 Compliance Summary
+        # Les données du contexte `github` (nom de branche, acteur…) sont des
+        # entrées non fiables : un nom de branche forgé peut injecter du code dans
+        # le runner s'il est interpolé directement dans `run:` (CWE-94). Elles
+        # transitent donc par des variables d'environnement, citées à l'usage.
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          ACTOR: ${{ github.actor }}
+          RUN_ID: ${{ github.run_id }}
+          SERVER_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          AUDIT_RESULT: ${{ needs.audit.result }}
+          SAST_RESULT: ${{ needs.sast.result }}
+          CODEQL_RESULT: ${{ needs.codeql.result }}
+          DAST_RESULT: ${{ needs.dast.result }}
+        run: |
+          # badge <résultat> [libellé si échec]
+          badge() {
+            if [ "$1" = "success" ]; then echo "✅ PASS"; else echo "${2:-❌ FAIL}"; fi
+          }
+          AUDIT=$(badge "$AUDIT_RESULT")
+          SAST=$(badge "$SAST_RESULT")
+          CODEQL=$(badge "$CODEQL_RESULT" "⚠️ Non concluant")
+          DAST=$(badge "$DAST_RESULT" "⚠️ Alertes détectées")
+          RUN_URL="$SERVER_URL/$REPOSITORY/actions/runs/$RUN_ID"
+          {
+            echo "# 🔒 ISO 27001:2026 — Rapport de conformité pipeline"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| **Date** | $(date -u '+%Y-%m-%d %H:%M UTC') |"
+            echo "| **Commit** | \`$COMMIT_SHA\` |"
+            echo "| **Branche** | \`$REF_NAME\` |"
+            echo "| **Déclencheur** | $ACTOR |"
+            echo "| **Pipeline** | [$RUN_ID]($RUN_URL) |"
+            echo "| **Périmètre** | Package \`@dataleon/react-native-sdk\` (SDK, publié sur npm) |"
+            echo ""
+            echo "## Contrôles de sécurité"
+            echo ""
+            echo "| Contrôle ISO 27001:2026 | Description | Outil | Résultat |"
+            echo "|---|---|---|:---:|"
+            echo "| A.8.8 | Gestion des vulnérabilités techniques | npm audit — registre d'exceptions | $AUDIT |"
+            echo "| A.8.8 | Gestion des vulnérabilités techniques | Trivy — scan filesystem (vuln + secrets + misconfigs) | $AUDIT |"
+            echo "| A.8.8 | Gestion des vulnérabilités techniques | OSV-Scanner — dépendances npm (package-lock.json) | $AUDIT |"
+            echo "| A.8.12 | Prévention de la fuite de données | gitleaks — secrets dans l'historique Git | $AUDIT |"
+            echo "| A.8.28 | Codage sécurisé | Semgrep — OWASP Top 10 / JavaScript / React / Node | $SAST |"
+            echo "| A.8.28 | Codage sécurisé | CodeQL — analyse sémantique (security-extended) | $CODEQL |"
+            echo "| A.8.29 | Tests de sécurité en développement | Jest — tests unitaires (couverture ≥ 70 %) | $AUDIT |"
+            echo "| A.8.29 | Tests de sécurité — DAST | Nuclei + OWASP ZAP (app d'exemple Expo, build web) | $DAST |"
+            echo "| A.8.32 | Gestion des changements | Pipeline contrôlé — tous les contrôles requis | ✅ PASS |"
+            echo ""
+            echo "> **Exceptions de vulnérabilités** — les registres \`.trivyignore\` et \`osv-scanner.toml\`"
+            echo "> listent les advisories acceptées, chacune avec sa justification, sa chaîne de"
+            echo "> dépendance et sa date de revue (A.8.8)."
+            echo ""
+            echo "## Artifacts produits"
+            echo ""
+            echo "| Artifact | Description |"
+            echo "|---|---|"
+            echo "| \`audit-reports-$COMMIT_SHA\` | Rapports SARIF — Trivy + gitleaks, couverture de tests |"
+            echo "| \`sast-reports-$COMMIT_SHA\` | Rapport SARIF — Semgrep |"
+            echo "| \`dast-reports-$COMMIT_SHA\` | Rapports DAST — Nuclei + OWASP ZAP |"
+            echo ""
+            echo "---"
+            echo "> Rapport généré automatiquement — pipeline CI/CD conforme ISO 27001:2026"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -5,7 +5,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t } from '../i18n/localizations';
 import { parseColor } from '../utils/color';
-import { IconBack, IconShield, IconZap } from '../components/Icons';
+import { IconShield } from '../components/Icons';
+import DataleonHeader from '../widgets/DataleonHeader';
 
 // Try expo-camera first (Expo projects), fall back to vision-camera
 // Use isolated loader files so Metro can statically analyze them
@@ -19,17 +20,30 @@ try {
   VisionCamera = require('../core/optional/visionCameraLoader').Camera;
 } catch {}
 
+const DEFAULT_CAMERA_GIF = 'https://customer-assets.eu-west-1.dataleon.ai/AnimationKYC/GIF/Bleu%20Claire/Activer%20la%20cam.gif';
+
 const CameraPermissionPage = ({ controller }) => {
   const [checking, setChecking] = useState(true);
   const [granted, setGranted] = useState(false);
+  const [cameraImageUri, setCameraImageUri] = useState(DEFAULT_CAMERA_GIF);
 
   const lang = controller.languageCode;
   const tr = (key) => t(lang, key);
   const dash = controller.dashboardConfiguration;
-  const logoUrl = dash.logo ?? dash.logoURLApp;
-  const logoHeight = dash.logoHeight ?? 24;
   const buttonColor = parseColor(dash.buttonColor, '#222222');
   const buttonTextColor = parseColor(dash.buttonTextColor, '#FFFFFF');
+  const ff = controller.customFontFamily ? { fontFamily: controller.customFontFamily } : null;
+
+  useEffect(() => {
+    const imageKey = controller.advancedDesignConfiguration?.cameraActivationImageKey;
+    if (!imageKey || typeof imageKey !== 'string' || imageKey.trim().length === 0) return;
+    controller.apiService.generateSignedGetUrl({ objectName: imageKey.trim(), bucket: 'yap-assets-customer' })
+      .then((result) => {
+        const url = result?.signedUrl ?? result?.url;
+        if (url) setCameraImageUri(url);
+      })
+      .catch(() => {});
+  }, []);
 
   // Use expo-camera hook if available
   const expoHook = useCameraPermissions ? useCameraPermissions() : null;
@@ -70,33 +84,15 @@ const CameraPermissionPage = ({ controller }) => {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => controller.previousStep()}>
-          <IconBack size={20} color="#111827" />
-        </TouchableOpacity>
-        <View style={{ width: 8 }} />
-        {logoUrl ? (
-          <Image
-            source={{ uri: logoUrl }}
-            style={{ height: logoHeight, width: logoHeight * 3 }}
-            resizeMode="contain"
-          />
-        ) : (
-          <View style={styles.logoFallback}>
-            <IconZap size={16} color="#FFF" />
-          </View>
-        )}
-      </View>
+      <DataleonHeader controller={controller} onBack={() => controller.previousStep()} />
 
       <View style={styles.content}>
-        <Text style={styles.title}>{tr('cameraAccess.title')}</Text>
-        <Text style={styles.description}>{tr('cameraAccess.description')}</Text>
+        <Text style={[styles.title, ff]}>{tr('cameraAccess.title')}</Text>
+        <Text style={[styles.description, ff]}>{tr('cameraAccess.description')}</Text>
 
         <View style={styles.gifContainer}>
           <Image
-            source={{
-              uri: 'https://customer-assets.eu-west-1.dataleon.ai/AnimationKYC/GIF/Bleu%20Claire/Activer%20la%20cam.gif',
-            }}
+            source={{ uri: cameraImageUri }}
             style={styles.gif}
             resizeMode="contain"
           />
@@ -106,7 +102,7 @@ const CameraPermissionPage = ({ controller }) => {
       <View style={styles.bottom}>
         <View style={styles.privacyBox}>
           <IconShield size={22} color="#555454" />
-          <Text style={styles.privacyText}>{tr('cameraAccess.privacy')}</Text>
+          <Text style={[styles.privacyText, ff]}>{tr('cameraAccess.privacy')}</Text>
         </View>
 
         {checking ? (
@@ -119,7 +115,7 @@ const CameraPermissionPage = ({ controller }) => {
             onPress={() => controller.nextStep()}
             activeOpacity={0.8}
           >
-            <Text style={[styles.ctaText, { color: buttonTextColor }]}>
+            <Text style={[styles.ctaText, { color: buttonTextColor }, ff]}>
               {tr('cameraAccess.continue')}
             </Text>
           </TouchableOpacity>
@@ -129,7 +125,7 @@ const CameraPermissionPage = ({ controller }) => {
             onPress={requestPermission}
             activeOpacity={0.8}
           >
-            <Text style={[styles.ctaText, { color: buttonTextColor }]}>
+            <Text style={[styles.ctaText, { color: buttonTextColor }, ff]}>
               {tr('cameraAccess.allowAccess')}
             </Text>
           </TouchableOpacity>
@@ -141,17 +137,6 @@ const CameraPermissionPage = ({ controller }) => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#FFF' },
-  header: {
-    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12,
-  },
-  backBtn: {
-    width: 40, height: 40, borderRadius: 12, backgroundColor: '#F3F4F6',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  logoFallback: {
-    width: 36, height: 36, backgroundColor: '#111827', borderRadius: 10,
-    alignItems: 'center', justifyContent: 'center',
-  },
   content: { flex: 1, paddingHorizontal: 24 },
   title: { fontSize: 24, fontWeight: '800', color: '#111827', lineHeight: 31, marginTop: 8, letterSpacing: -0.3 },
   description: { fontSize: 15, color: '#374151', lineHeight: 24, marginTop: 16 },
@@ -165,7 +150,7 @@ const styles = StyleSheet.create({
   privacyText: { fontSize: 13, color: '#000000', lineHeight: 19, flex: 1, marginLeft: 12 },
   loadingContainer: { height: 54, alignItems: 'center', justifyContent: 'center' },
   ctaButton: {
-    height: 54, borderRadius: 14, alignItems: 'center', justifyContent: 'center',
+    height: 54, borderRadius: 8, alignItems: 'center', justifyContent: 'center',
     ...Platform.select({ ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 6 }, android: { elevation: 3 } }),
   },
   ctaText: { fontSize: 16, fontWeight: '600' },

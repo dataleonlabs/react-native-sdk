@@ -5,40 +5,98 @@ on:
     branches:
       - main
 
+# Moindre privilège : le workflow ne pousse plus rien dans le dépôt, donc
+# `contents: read` suffit (plus de `write` requis par l'ancien force-push).
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
 jobs:
-  build:
-    
-    runs-on: ubuntu-latest
-    if: "!contains(github.event.head_commit.message, 'skip ci')"
+  # Réutilise le pipeline de sécurité complet (SCA, SAST, secrets, tests, DAST)
+  # au lieu de le dupliquer entre CI et release.
+  security:
+    name: Contrôles de sécurité
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    # Pas de `secrets: inherit` : on ne transmet que le secret réellement utilisé
+    # par le pipeline de sécurité, pour ne pas exposer NPM_TOKEN au workflow appelé.
+    secrets:
+      GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
 
-    strategy:
-      matrix:
-        node-version: [19.x]
-
-    steps:
-    - uses: actions/checkout@v3
-      with:
-        fetch-depth: 0
-
-    - name: Bump version and push
-      run: |
-        git config --global user.email "github-actions[bot]@users.noreply.github.com"
-        git config --global user.name "github-actions[bot]"
-        # npm version patch --no-git-tag-version
-        git add package.json
-        git commit -m "chore: bump version skip ci" || true
-        git push origin main --force
-        git push origin main --force --tags
-
-    - name: Authenticate with npm
-      run: |
-        echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
-      env:
-        NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-    - name: Publish to npm
-      run: |
-        export NODE_AUTH_TOKEN=$NPM_TOKEN
-        npm publish --access public --tag beta
-      env:
-        NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+  # ===========================================================================
+  # PUBLICATION NPM — DÉSACTIVÉE
+  # ---------------------------------------------------------------------------
+  # La publication est faite à la main (`npm publish --access public --tag beta`)
+  # hors CI. Le job ci-dessous est conservé prêt à l'emploi : pour le réactiver,
+  # décommenter le bloc et vérifier que le secret NPM_TOKEN existe dans
+  # Settings > Secrets and variables > Actions.
+  #
+  # Il ne publie que si le job `security` est vert (`needs: security`), et saute
+  # la publication si la version de package.json est déjà sur le registre —
+  # npm renvoie 403 sur une version existante.
+  #
+  # Note : l'ancienne étape « Bump version and push » n'est volontairement pas
+  # reprise. `npm version patch` y était commenté, donc elle ne modifiait plus
+  # rien et se contentait de refaire `git push origin main --force` sur le commit
+  # déjà présent : aucun bénéfice, et deux risques réels — écraser un commit
+  # poussé entre-temps par quelqu'un d'autre, et réécrire des tags de release
+  # déjà publiés avec `--force --tags`. La version se gère dans package.json,
+  # au moment du commit.
+  # ===========================================================================
+  #
+  # publish:
+  #   name: Publish to npm
+  #   runs-on: ubuntu-latest
+  #   needs: security
+  #   if: "!contains(github.event.head_commit.message, 'skip ci')"
+  #
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #       with:
+  #         fetch-depth: 0
+  #
+  #     - name: Setup Node
+  #       uses: actions/setup-node@v4
+  #       with:
+  #         # Node 19 est en fin de vie (plus de correctifs de sécurité) :
+  #         # la release s'aligne sur la version LTS utilisée par security.yml.
+  #         node-version: '20.x'
+  #         cache: npm
+  #
+  #     - name: Install dependencies
+  #       run: npm ci
+  #
+  #     # `npm audit` n'est pas rejoué ici : le gate est assuré en amont par le
+  #     # job `security` (scripts/audit-gate.mjs + Trivy + OSV-Scanner).
+  #
+  #     - name: Check if version is already published
+  #       id: version_check
+  #       run: |
+  #         NAME=$(node -p "require('./package.json').name")
+  #         VERSION=$(node -p "require('./package.json').version")
+  #         echo "package=$NAME@$VERSION" >> "$GITHUB_OUTPUT"
+  #         if npm view "$NAME@$VERSION" version > /dev/null 2>&1; then
+  #           echo "already_published=true" >> "$GITHUB_OUTPUT"
+  #           echo "::warning title=Publication ignorée::$NAME@$VERSION est déjà publié sur npm."
+  #         else
+  #           echo "already_published=false" >> "$GITHUB_OUTPUT"
+  #         fi
+  #
+  #     - name: Authenticate with npm
+  #       if: steps.version_check.outputs.already_published == 'false'
+  #       run: |
+  #         echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
+  #       env:
+  #         NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+  #
+  #     - name: Publish to npm
+  #       if: steps.version_check.outputs.already_published == 'false'
+  #       run: |
+  #         export NODE_AUTH_TOKEN=$NPM_TOKEN
+  #         npm publish --access public --tag beta
+  #       env:
+  #         NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

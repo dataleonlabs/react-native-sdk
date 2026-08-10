@@ -98,6 +98,112 @@ describe('DocumentTypePage', () => {
     act(() => { tree.unmount(); });
   });
 
+  it('handleSelect custom doc skips country step when controller says so', () => {
+    const ctrl = makeMockController({
+      dashboardConfiguration: {
+        kycDocumentTypeActivation: {},
+        kycCustomDocuments: [
+          { key: 'custom1', label_fr: 'Custom', countries: [{ value: 'fr' }] },
+        ],
+      },
+      requestConfig: { properties_validators: [] },
+      shouldSkipCountryStepForCustomDocument: jest.fn(() => true),
+    });
+    let tree;
+    act(() => { tree = renderer.create(<DocumentTypePage controller={ctrl} />); });
+    const docRow = tree.root.findAllByType('TouchableOpacity').find(t => {
+      try { return t.props.activeOpacity === 0.7; } catch { return false; }
+    });
+    act(() => { docRow.props.onPress(); });
+    expect(ctrl.shouldSkipCountryStepForCustomDocument).toHaveBeenCalled();
+    expect(ctrl.selectDocumentCountry).toHaveBeenCalledWith('');
+    expect(ctrl.nextStep).toHaveBeenCalledTimes(2);
+    act(() => { tree.unmount(); });
+  });
+
+  it('handleSelect custom doc auto-selects matching country', () => {
+    const ctrl = makeMockController({
+      documentCountry: 'fr',
+      dashboardConfiguration: {
+        kycDocumentTypeActivation: {},
+        kycCustomDocuments: [
+          {
+            key: 'custom1',
+            label_fr: 'Custom',
+            countries: [
+              { value: 'fr' },
+              null,
+              'not-an-object',
+              {},
+              { countries: [{ value: 'us' }, { value: '' }] },
+            ],
+          },
+        ],
+      },
+      requestConfig: { properties_validators: [] },
+      shouldSkipCountryStepForCustomDocument: jest.fn(() => false),
+    });
+    let tree;
+    act(() => { tree = renderer.create(<DocumentTypePage controller={ctrl} />); });
+    const docRow = tree.root.findAllByType('TouchableOpacity').find(t => {
+      try { return t.props.activeOpacity === 0.7; } catch { return false; }
+    });
+    act(() => { docRow.props.onPress(); });
+    expect(ctrl.selectDocumentCountry).toHaveBeenCalledWith('FR');
+    expect(ctrl.nextStep).toHaveBeenCalledTimes(2);
+    act(() => { tree.unmount(); });
+  });
+
+  it('handleSelect custom doc with no matching country falls through to single nextStep', () => {
+    const ctrl = makeMockController({
+      documentCountry: 'de',
+      dashboardConfiguration: {
+        kycDocumentTypeActivation: {},
+        kycCustomDocuments: [
+          { key: 'custom1', label_fr: 'Custom', countries: [{ value: 'fr' }] },
+        ],
+      },
+      requestConfig: { properties_validators: [] },
+      shouldSkipCountryStepForCustomDocument: jest.fn(() => false),
+    });
+    let tree;
+    act(() => { tree = renderer.create(<DocumentTypePage controller={ctrl} />); });
+    const docRow = tree.root.findAllByType('TouchableOpacity').find(t => {
+      try { return t.props.activeOpacity === 0.7; } catch { return false; }
+    });
+    act(() => { docRow.props.onPress(); });
+    expect(ctrl.nextStep).toHaveBeenCalledTimes(1);
+    act(() => { tree.unmount(); });
+  });
+
+  it('renders with uniform principal color (tintColor)', () => {
+    const ctrl = makeMockController({
+      dashboardConfiguration: {
+        kycDocumentTypeActivation: { id: true },
+        kycCustomDocuments: [],
+        buttonColor: '#FF0000',
+      },
+      advancedDesignConfiguration: { uniformPrincipalColor: true },
+      requestConfig: { properties_validators: [] },
+    });
+    let tree;
+    act(() => { tree = renderer.create(<DocumentTypePage controller={ctrl} />); });
+    expect(tree.toJSON()).toBeTruthy();
+    act(() => { tree.unmount(); });
+  });
+
+  it('uses visibleCustomDocuments when provided', () => {
+    const ctrl = makeMockController({
+      visibleCustomDocuments: [{ key: 'vc1', label_fr: 'Visible Custom' }],
+      dashboardConfiguration: { kycDocumentTypeActivation: {}, kycCustomDocuments: [] },
+      requestConfig: { properties_validators: [] },
+    });
+    let tree;
+    act(() => { tree = renderer.create(<DocumentTypePage controller={ctrl} />); });
+    expect(tree.toJSON()).toBeTruthy();
+    act(() => { tree.unmount(); });
+  });
+
   it('renders with por (proof of residence)', () => {
     const ctrl = makeMockController({
       dashboardConfiguration: {

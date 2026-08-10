@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DataleonFlowStep } from '../flow/DataleonFlowStep';
 import { t, customDocLabel } from '../i18n/localizations';
 import { parseColor } from '../utils/color';
@@ -115,7 +116,7 @@ function parseRequestApiForm(ctrl) {
 }
 
 // Rich text parser for API messages containing <k>…</k>
-function renderApiMessage(msg) {
+function renderApiMessage(msg, ff) {
   const parts = [];
   const regex = /<k>(.*?)<\/k>/g;
   let lastEnd = 0;
@@ -124,13 +125,13 @@ function renderApiMessage(msg) {
   while ((match = regex.exec(msg)) !== null) {
     if (match.index > lastEnd) {
       parts.push(
-        <Text key={idx++} style={{ color: 'rgba(255,255,255,0.8)' }}>
+        <Text key={idx++} style={[{ color: 'rgba(255,255,255,0.8)' }, ff]}>
           {msg.substring(lastEnd, match.index)}
         </Text>,
       );
     }
     parts.push(
-      <Text key={idx++} style={{ color: '#4ADE80', fontWeight: '600' }}>
+      <Text key={idx++} style={[{ color: '#4ADE80', fontWeight: '600' }, ff]}>
         {match[1]}
       </Text>,
     );
@@ -138,19 +139,19 @@ function renderApiMessage(msg) {
   }
   if (lastEnd < msg.length) {
     parts.push(
-      <Text key={idx++} style={{ color: 'rgba(255,255,255,0.8)' }}>
+      <Text key={idx++} style={[{ color: 'rgba(255,255,255,0.8)' }, ff]}>
         {msg.substring(lastEnd)}
       </Text>,
     );
   }
-  return <Text style={styles.apiMessageText}>{parts}</Text>;
+  return <Text style={[styles.apiMessageText, ff]}>{parts}</Text>;
 }
 
 // ---------------------------------------------------------------------------
 // Animated dots component for progress messages
 // ---------------------------------------------------------------------------
 
-const AnimatedDots = () => {
+const AnimatedDots = ({ ff }) => {
   const [count, setCount] = useState(0);
 
   useEffect(() => {
@@ -161,7 +162,7 @@ const AnimatedDots = () => {
   }, []);
 
   return (
-    <Text style={{ color: '#FFF', fontSize: 14, fontWeight: '600', width: 20 }}>
+    <Text style={[{ color: '#FFF', fontSize: 14, fontWeight: '600', width: 20 }, ff]}>
       {'.'.repeat(count || 1)}
     </Text>
   );
@@ -189,10 +190,15 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
 
   const loopRef = useRef(true);
   const sendingRef = useRef(false);
-  const sessionId = useRef(Date.now().toString());
+  const sessionId = useRef(
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`
+  );
   const cameraRef = useRef(null);
 
   const ctrl = controller;
+  const insets = useSafeAreaInsets();
   const dash = ctrl.dashboardConfiguration;
   const lang = ctrl.languageCode;
   const tr = useCallback(
@@ -208,8 +214,13 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
 
   const btnColor = parseColor(dash.buttonColor, '#111827');
   const btnTextColor = parseColor(dash.buttonTextColor, '#FFFFFF');
+  const ff = ctrl.customFontFamily ? { fontFamily: ctrl.customFontFamily } : null;
 
   const docName = (() => {
+    const chainedOptionLabel = ctrl.selectedChainedDocumentOption?.label;
+    if (typeof chainedOptionLabel === 'string' && chainedOptionLabel.length > 0) {
+      return chainedOptionLabel;
+    }
     const custom = ctrl.selectedCustomDocument;
     if (custom) return customDocLabel(lang, custom);
     const docType = ctrl.documentType ?? 'id';
@@ -247,6 +258,8 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
   const guideX = (screenW - guideW) / 2;
   const guideY = (screenH - guideH) / 2;
   const guideBorderRadius = isFace ? guideW / 2 : 20;
+  const headerTop = Math.max(insets.top, 8) + 8;
+  const titleTop = headerTop + 52;
 
   // Cleanup on unmount
   useEffect(() => {
@@ -269,7 +282,7 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
         return;
       }
       const photo = await takeFn.call(cameraRef.current, {
-        quality: 0.5,
+        quality: 0.9,
         skipProcessing: false,
         shutterSound: false,
         mirror: isFace,
@@ -555,9 +568,37 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
       await new Promise((r) => setTimeout(r, 2000));
 
       if (isLastPhase) {
-        ctrl.goToStep(DataleonFlowStep.success);
+        try {
+          let FileSystem = null;
+          try { FileSystem = require('expo-file-system'); } catch {}
+          if (FileSystem?.deleteAsync) {
+            await FileSystem.deleteAsync(capturedUri, { idempotent: true });
+          } else {
+            let RNFS = null;
+            try { RNFS = require('react-native-fs'); } catch {}
+            if (RNFS?.unlink) await RNFS.unlink(capturedUri);
+          }
+        } catch {}
+
+        const startedChainedDocument = ctrl.completeCurrentDocumentAndContinue?.() === true;
+        if (!startedChainedDocument) {
+          ctrl.goToStep(DataleonFlowStep.success);
+        }
         return;
       }
+
+      // Delete temp photo file — best-effort, non-blocking
+      try {
+        let FileSystem = null;
+        try { FileSystem = require('expo-file-system'); } catch {}
+        if (FileSystem?.deleteAsync) {
+          await FileSystem.deleteAsync(capturedUri, { idempotent: true });
+        } else {
+          let RNFS = null;
+          try { RNFS = require('react-native-fs'); } catch {}
+          if (RNFS?.unlink) await RNFS.unlink(capturedUri);
+        }
+      } catch {}
 
       // Move to next phase
       setPhaseIndex((prev) => prev + 1);
@@ -608,17 +649,12 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
 
   const handleClose = useCallback(() => {
     loopRef.current = false;
-    // If country was skipped (e.g. passport), go back 2 steps to document type
-    if (
-      ctrl.documentType === 'passport' &&
-      ctrl.hasWorldCountryForDocType &&
-      ctrl.hasWorldCountryForDocType('passport')
-    ) {
-      ctrl.previousStep();
-      ctrl.previousStep();
-    } else {
-      ctrl.previousStep();
+    if (ctrl.handleCaptureClose) {
+      ctrl.handleCaptureClose();
+      return;
     }
+
+    ctrl.previousStep();
   }, [ctrl]);
 
   // ===================== RENDER =====================
@@ -655,7 +691,7 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
           {checklistItems.map((item, idx) => (
             <View key={idx} style={styles.checkRow}>
               <View style={styles.checkIconWrap}>{item.icon}</View>
-              <Text style={styles.checkText}>{item.text}</Text>
+              <Text style={[styles.checkText, ff]}>{item.text}</Text>
             </View>
           ))}
 
@@ -667,12 +703,12 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
               <View style={styles.errorIconWrap}>
                 <IconWarning size={28} color="#EF4444" />
               </View>
-              <Text style={styles.errorText}>{confirmError}</Text>
+              <Text style={[styles.errorText, ff]}>{confirmError}</Text>
               <TouchableOpacity
                 style={[styles.fullButton, { backgroundColor: btnColor, marginTop: 20 }]}
                 onPress={handleRetake}
               >
-                <Text style={[styles.buttonText, { color: btnTextColor }]}>
+                <Text style={[styles.buttonText, { color: btnTextColor }, ff]}>
                   {tr('cameraCapture.retake')}
                 </Text>
               </TouchableOpacity>
@@ -681,10 +717,10 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
             // Progress bar
             <View>
               <View style={styles.progressLabelRow}>
-                <Text style={styles.progressLabel}>
+                <Text style={[styles.progressLabel, ff]}>
                   {confirmMessage ?? ''}
                 </Text>
-                {confirmStatus === 'progress' && <AnimatedDots />}
+                {confirmStatus === 'progress' && <AnimatedDots ff={ff} />}
               </View>
               <View style={styles.progressBarRow}>
                 <View style={[styles.progressTrack, { flex: 1 }]}>
@@ -714,7 +750,7 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
                 onPress={handleRetake}
                 activeOpacity={0.8}
               >
-                <Text style={styles.retakeButtonText}>{tr('cameraCapture.retake')}</Text>
+                <Text style={[styles.retakeButtonText, ff]}>{tr('cameraCapture.retake')}</Text>
               </TouchableOpacity>
               <View style={{ width: 12 }} />
               <TouchableOpacity
@@ -722,7 +758,7 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
                 onPress={handleConfirm}
                 activeOpacity={0.8}
               >
-                <Text style={[styles.buttonText, { color: btnTextColor }]}>
+                <Text style={[styles.buttonText, { color: btnTextColor }, ff]}>
                   {tr('cameraCapture.confirm')}
                 </Text>
               </TouchableOpacity>
@@ -754,10 +790,10 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
       ) : (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }]}>
           <ActivityIndicator color="#FFF" size="large" />
-          <Text style={{ color: '#FFF', marginTop: 12, fontSize: 14 }}>
+          <Text style={[{ color: '#FFF', marginTop: 12, fontSize: 14 }, ff]}>
             Camera not available
           </Text>
-          <Text style={{ color: '#AAA', marginTop: 4, fontSize: 12 }}>
+          <Text style={[{ color: '#AAA', marginTop: 4, fontSize: 12 }, ff]}>
             Pass CameraComponent prop
           </Text>
         </View>
@@ -796,28 +832,28 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
         />
 
         {/* REC badge */}
-        <View style={styles.recBadge}>
+        <View style={[styles.recBadge, { top: headerTop + 4 }]}>
           <View style={styles.recDot} />
-          <Text style={styles.recText}>REC</Text>
+          <Text style={[styles.recText, ff]}>REC</Text>
         </View>
 
         {/* Close button */}
-        <TouchableOpacity style={styles.closeButton} onPress={handleClose}>
+        <TouchableOpacity style={[styles.closeButton, { top: headerTop }]} onPress={handleClose}>
           <IconClose size={22} color="#FFF" />
         </TouchableOpacity>
 
         {/* Doc type icon badge */}
-        <View style={styles.docTypeBadge}>
+        <View style={[styles.docTypeBadge, { top: headerTop }]}>
           {docTypeIcon}
         </View>
 
         {/* Title & message */}
-        <View style={styles.titleOverlay}>
-          <Text style={styles.phaseTitle}>{phaseLabel}</Text>
+        <View style={[styles.titleOverlay, { top: titleTop }]}>
+          <Text style={[styles.phaseTitle, ff]}>{phaseLabel}</Text>
           {apiMessage ? (
-            renderApiMessage(apiMessage)
+            renderApiMessage(apiMessage, ff)
           ) : (
-            <Text style={styles.analyzingText}>{tr('cameraCapture.analyzing')}</Text>
+            <Text style={[styles.analyzingText, ff]}>{tr('cameraCapture.analyzing')}</Text>
           )}
         </View>
 
@@ -882,7 +918,7 @@ const styles = StyleSheet.create({
   buttonText: { fontSize: 15, fontWeight: '600' },
   // Live camera
   recBadge: {
-    position: 'absolute', top: 64, alignSelf: 'center',
+    position: 'absolute', alignSelf: 'center',
     flexDirection: 'row', alignItems: 'center',
     backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 8,
     paddingHorizontal: 10, paddingVertical: 5, zIndex: 10, elevation: 10,
@@ -890,17 +926,17 @@ const styles = StyleSheet.create({
   recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#EF4444' },
   recText: { color: '#FFF', fontWeight: '700', fontSize: 13, letterSpacing: 1, marginLeft: 6 },
   closeButton: {
-    position: 'absolute', top: 60, right: 16, padding: 8, zIndex: 10, elevation: 10,
+    position: 'absolute', right: 16, padding: 8, zIndex: 10, elevation: 10,
     width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.45)',
     alignItems: 'center', justifyContent: 'center',
   },
   docTypeBadge: {
-    position: 'absolute', top: 60, left: 16, zIndex: 10, elevation: 10,
+    position: 'absolute', left: 16, zIndex: 10, elevation: 10,
     width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.45)',
     alignItems: 'center', justifyContent: 'center',
   },
   checkIconWrap: { width: 28, alignItems: 'center', justifyContent: 'center' },
-  titleOverlay: { position: 'absolute', top: 120, left: 24, right: 24, alignItems: 'center', zIndex: 10, elevation: 10 },
+  titleOverlay: { position: 'absolute', left: 24, right: 24, alignItems: 'center', zIndex: 10, elevation: 10 },
   phaseTitle: { color: '#FFF', fontSize: 18, fontWeight: '500', textAlign: 'center', lineHeight: 24 },
   apiMessageText: { textAlign: 'center', fontSize: 13, lineHeight: 19, marginTop: 4 },
   analyzingText: { color: 'rgba(255,255,255,0.65)', fontSize: 14, textAlign: 'center', marginTop: 4 },

@@ -1,0 +1,25 @@
+# Registre des exceptions de vulnérabilités — ISO 27001:2026 A.8.8
+#
+# Ce fichier est la source unique des exceptions : il est lu nativement par
+# Trivy, et par scripts/audit-gate.mjs pour le gate `npm audit`.
+# Les identifiants GHSA (npm audit / OSV) et CVE (Trivy) de la même faille
+# doivent tous deux être listés, chaque moteur utilisant sa propre référence.
+#
+# Toute exception doit porter : justification, chaîne de dépendance, date de revue.
+# Format :
+#   <ID>  # justification — revoir avant AAAA-MM-JJ
+
+# --- image-size (DoS via parsers ICNS / JXL / HEIF) ---------------------------
+# Chaîne : react-native > @react-native/community-cli-plugin > metro > image-size@1.2.1
+# Justification : image-size est une dépendance du bundler Metro, utilisée
+#   uniquement au moment du build. Le paquet publié (@dataleon/react-native-sdk)
+#   n'expose que index.js et src/ — cf. le champ "files" de package.json — donc
+#   image-size n'est jamais embarqué dans l'application cliente ni exécuté à
+#   l'exécution du SDK. Aucune version corrigée n'est publiée à ce jour
+#   (first_patched_version = null sur les deux advisories) : la correction
+#   viendra d'une montée de version de react-native / metro.
+# Revoir avant : 2026-11-10
+GHSA-5p2g-fcmc-qvqq  # image-size — DoS parsers JXL/HEIF (build-time only)
+CVE-2025-71329       # alias Trivy de GHSA-5p2g-fcmc-qvqq
+GHSA-w3rx-r6r6-pgpr  # image-size — DoS parser ICNS (build-time only)
+CVE-2025-71330       # alias Trivy de GHSA-w3rx-r6r6-pgpr

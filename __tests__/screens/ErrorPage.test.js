@@ -24,7 +24,21 @@ describe('ErrorPage', () => {
     const ctrl = makeMockController();
     let tree;
     act(() => { tree = renderer.create(<ErrorPage controller={ctrl} />); });
-    expect(tree.toJSON()).toBeTruthy();
+    const btn = tree.root.findByType('TouchableOpacity');
+    act(() => { btn.props.onPress(); });
+    expect(ctrl.cancel).toHaveBeenCalled();
+    act(() => { tree.unmount(); });
+  });
+
+  it('calls onClose when provided', () => {
+    const onClose = jest.fn();
+    const ctrl = makeMockController({ customFontFamily: 'Roboto' });
+    let tree;
+    act(() => { tree = renderer.create(<ErrorPage controller={ctrl} onClose={onClose} />); });
+    const btn = tree.root.findByType('TouchableOpacity');
+    act(() => { btn.props.onPress(); });
+    expect(onClose).toHaveBeenCalled();
+    expect(ctrl.cancel).not.toHaveBeenCalled();
     act(() => { tree.unmount(); });
   });
 });

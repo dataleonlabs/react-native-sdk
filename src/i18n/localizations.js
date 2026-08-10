@@ -81,10 +81,21 @@ export function enrichCustomDoc(
 }
 
 export function customDocLabel(lang, doc) {
+  const key = doc.key ?? doc.internalName ?? '';
   const label = doc.label;
-  if (label && label.length > 0) {
-    const translated = t(lang, label);
-    if (translated !== label) return translated;
+  const labelKey = doc.labelKey;
+
+  const translationKeys = [
+    ...(label && label.length > 0 ? [label] : []),
+    ...(labelKey && labelKey.length > 0 ? [labelKey] : []),
+    ...(STANDARD_DOC_LABEL_KEYS[key] ? [STANDARD_DOC_LABEL_KEYS[key]] : []),
+    ...(key.length > 0 ? [`documentListType.${key}`] : []),
+    ...(key.length > 0 ? [`workspaceSettings.documentsPageName.${key}`] : []),
+  ];
+
+  for (const translationKey of translationKeys) {
+    const translated = t(lang, translationKey);
+    if (translated !== translationKey) return translated;
   }
 
   if (lang === 'fr') {
@@ -107,13 +118,10 @@ export function customDocLabel(lang, doc) {
   const name = doc.name;
   if (name && name.trim().length > 0) return name.trim();
 
-  const labelKey = doc.labelKey;
-  if (labelKey && labelKey.length > 0) {
-    const translated = t(lang, labelKey);
-    if (translated !== labelKey) return translated;
-  }
+  // Return label as-is if not empty (may already be human-readable)
+  if (label && label.trim().length > 0) return label.trim();
 
-  return (doc.key) ?? '';
+  return key;
 }
 
 // ========================== FRENCH ==========================
