@@ -354,6 +354,33 @@ describe('CameraCapturePage - confirmation flow', () => {
     act(() => { tree.unmount(); });
   });
 
+  it('blocks an expired passport reported through validations[]', async () => {
+    const { tree, ctrl } = await setupConfirmView({ documentType: 'passport' });
+    ctrl.apiService.applyRequestService
+      .mockResolvedValueOnce({ success: true }) // save-document
+      .mockResolvedValueOnce({
+        // personal-data-checking : pas de success/status, le refus est dans validations[]
+        validations: [
+          { name: 'FullName', validate: true },
+          { name: 'ExpirationDate', validate: false },
+        ],
+      });
+
+    const touchables = tree.root.findAllByType('TouchableOpacity');
+    const withOpacity = touchables.filter(t => t.props.activeOpacity === 0.8);
+    const confirmBtn = withOpacity[withOpacity.length - 1];
+    await act(async () => { confirmBtn.props.onPress(); });
+    await act(async () => { jest.advanceTimersByTime(3000); });
+
+    const texts = tree.root
+      .findAllByType('Text')
+      .map((n) => [].concat(n.props.children).join(''));
+    expect(texts.some((s) => s.includes('expiré'))).toBe(true);
+    // la validation suivante (blacklist) n'est pas appelée : l'étape est bloquée
+    expect(ctrl.apiService.applyRequestService).toHaveBeenCalledTimes(2);
+    act(() => { tree.unmount(); });
+  });
+
   it('face phase shows face-specific checklist', async () => {
     // Use passport+selfie so first phase is front then face
     const { tree } = await setupConfirmView({
@@ -407,6 +434,240 @@ describe('CameraCapturePage - confirmation flow', () => {
     await act(async () => { jest.advanceTimersByTime(1000); });
 
     expect(tree.toJSON()).toBeTruthy();
+    act(() => { tree.unmount(); });
+  });
+});
+
+describe('CameraCapturePage - capture loop (cadence, limits, statuses)', () => {
+  function makeSnapshotCamera() {
+    const takeSnapshot = jest.fn(() =>
+      Promise.resolve({ uri: 'file:///snap.jpg', width: 1080, height: 1920 }),
+    );
+    const takePictureAsync = jest.fn(() =>
+      Promise.resolve({ uri: 'file:///photo.jpg', width: 1280, height: 960 }),
+    );
+    const Cam = React.forwardRef((props, ref) => {
+      React.useImperativeHandle(ref, () => ({ takeSnapshot, takePictureAsync }));
+      return React.createElement('MockCamera', props);
+    });
+    return { Cam, takeSnapshot, takePictureAsync };
+  }
+
+  async function start(ctrl, Cam) {
+    let tree;
+    act(() => {
+      tree = renderer.create(<CameraCapturePage controller={ctrl} CameraComponent={Cam} />);
+    });
+    const camera = tree.root.findByType('MockCamera');
+    await act(async () => { camera.props.onCameraReady(); });
+    return tree;
+  }
+
+  async function runFor(ms, step = 50) {
+    for (let elapsed = 0; elapsed < ms; elapsed += step) {
+      // eslint-disable-next-line no-await-in-loop
+      await act(async () => { jest.advanceTimersByTime(step); });
+    }
+  }
+
+  const textOf = (tree) => JSON.stringify(tree.toJSON());
+
+  it('uses the silent snapshot when the camera offers it', async () => {
+    const ctrl = makeCtrl();
+    ctrl.apiService.sendCaptureFrame = jest.fn(() => Promise.resolve({ status: 'ko', message: 'x' }));
+    const { Cam, takeSnapshot, takePictureAsync } = makeSnapshotCamera();
+    const tree = await start(ctrl, Cam);
+    await runFor(400);
+    expect(takeSnapshot).toHaveBeenCalled();
+    expect(takePictureAsync).not.toHaveBeenCalled();
+    act(() => { tree.unmount(); });
+  });
+
+  it('keeps going on a frame ko, spaced by captureFrameIntervalMs', async () => {
+    const ctrl = makeCtrl({ config: { sessionId: 'test', token: 'tok', captureFrameIntervalMs: 400 } });
+    ctrl.apiService.sendCaptureFrame = jest.fn(() =>
+      Promise.resolve({ status: 'ko', message: '<k>Move closer</k>', details: { reason: 'card_too_small' } }),
+    );
+    const { Cam } = makeSnapshotCamera();
+    const tree = await start(ctrl, Cam);
+    await runFor(2000);
+    const calls = ctrl.apiService.sendCaptureFrame.mock.calls.length;
+    // 200 ms de démarrage puis au plus un envoi toutes les 400 ms.
+    expect(calls).toBeGreaterThanOrEqual(3);
+    expect(calls).toBeLessThanOrEqual(6);
+    expect(ctrl.reportCaptureError).not.toHaveBeenCalled();
+    act(() => { tree.unmount(); });
+  });
+
+  it('stops with an error sheet when the server closes the step, and retries', async () => {
+    const ctrl = makeCtrl();
+    ctrl.apiService.sendCaptureFrame = jest.fn(() => Promise.resolve({
+      status: 'ko',
+      message: 'Trop de <k>tentatives</k>',
+      details: { reason: 'too_many_attempts' },
+    }));
+    const { Cam } = makeSnapshotCamera();
+    const tree = await start(ctrl, Cam);
+    await runFor(1500);
+
+    expect(ctrl.apiService.sendCaptureFrame).toHaveBeenCalledTimes(1);
+    expect(ctrl.reportCaptureError).toHaveBeenCalledWith('capture_too_many_attempts');
+    expect(textOf(tree)).toContain('Trop de tentatives');
+
+    const firstSession = ctrl.apiService.sendCaptureFrame.mock.calls[0][0].session_id;
+    ctrl.apiService.sendCaptureFrame.mockImplementation(() => Promise.resolve({ status: 'ko', message: 'x' }));
+    const retry = tree.root.findByProps({ testID: 'capture-retry' });
+    await act(async () => { retry.props.onPress(); });
+    await runFor(600);
+
+    expect(ctrl.resumeAfterCaptureError).toHaveBeenCalled();
+    expect(ctrl.apiService.sendCaptureFrame.mock.calls.length).toBeGreaterThan(1);
+    const lastCall = ctrl.apiService.sendCaptureFrame.mock.calls.at(-1)[0];
+    expect(lastCall.session_id).not.toBe(firstSession);
+    act(() => { tree.unmount(); });
+  });
+
+  it('stops after captureMaxAttempts images', async () => {
+    const ctrl = makeCtrl({ config: { sessionId: 'test', token: 'tok', captureMaxAttempts: 2, captureFrameIntervalMs: 100 } });
+    ctrl.apiService.sendCaptureFrame = jest.fn(() => Promise.resolve({ status: 'ko', message: 'x' }));
+    const { Cam } = makeSnapshotCamera();
+    const tree = await start(ctrl, Cam);
+    await runFor(2000);
+    expect(ctrl.apiService.sendCaptureFrame).toHaveBeenCalledTimes(2);
+    expect(ctrl.reportCaptureError).toHaveBeenCalledWith('capture_max_attempts');
+    act(() => { tree.unmount(); });
+  });
+
+  describe('step timeout (captureTimeoutMs, 2 min by default)', () => {
+    const cfg = (extra = {}) => ({ config: { sessionId: 'test', token: 'tok', captureTimeoutMs: 4000, ...extra } });
+
+    it('stops sending at the deadline, even with a request in flight, with the dedicated message', async () => {
+      const ctrl = makeCtrl(cfg());
+      let calls = 0;
+      // 1re réponse : ko ; ensuite la requête ne revient jamais (réseau bloqué).
+      ctrl.apiService.sendCaptureFrame = jest.fn(() => {
+        calls += 1;
+        return calls === 1 ? Promise.resolve({ status: 'ko', message: 'x' }) : new Promise(() => {});
+      });
+      const { Cam } = makeSnapshotCamera();
+      const tree = await start(ctrl, Cam);
+      await runFor(3900);
+      expect(ctrl.reportCaptureError).not.toHaveBeenCalled();
+      await runFor(200);
+      expect(ctrl.reportCaptureError).toHaveBeenCalledWith('capture_timeout');
+      expect(textOf(tree)).toContain('Le temps imparti pour capturer le recto de votre document est écoulé.');
+      const sent = ctrl.apiService.sendCaptureFrame.mock.calls.length;
+      await runFor(3000);
+      expect(ctrl.apiService.sendCaptureFrame).toHaveBeenCalledTimes(sent);
+      act(() => { tree.unmount(); });
+    });
+
+    it('OTTO case: the API only answers status "" → keeps going, then stops at the deadline', async () => {
+      const ctrl = makeCtrl(cfg({ captureFrameIntervalMs: 100 }));
+      ctrl.apiService.sendCaptureFrame = jest.fn(() => Promise.resolve({ status: '' }));
+      const { Cam } = makeSnapshotCamera();
+      const tree = await start(ctrl, Cam);
+      await runFor(3900);
+      expect(ctrl.reportCaptureError).not.toHaveBeenCalled();
+      expect(ctrl.apiService.sendCaptureFrame.mock.calls.length).toBeGreaterThan(5);
+      await runFor(200);
+      expect(ctrl.reportCaptureError).toHaveBeenCalledWith('capture_timeout');
+      const sent = ctrl.apiService.sendCaptureFrame.mock.calls.length;
+      await runFor(10000);
+      expect(ctrl.apiService.sendCaptureFrame).toHaveBeenCalledTimes(sent);
+      act(() => { tree.unmount(); });
+    });
+
+    it('formats the default 2 minutes', async () => {
+      const ctrl = makeCtrl();
+      ctrl.apiService.sendCaptureFrame = jest.fn(() => Promise.resolve({ status: 'ko', message: 'x' }));
+      const { Cam } = makeSnapshotCamera();
+      const tree = await start(ctrl, Cam);
+      await act(async () => { jest.advanceTimersByTime(120000); });
+      expect(ctrl.reportCaptureError).toHaveBeenCalledWith('capture_timeout');
+      expect(textOf(tree)).toContain('capturer le recto de votre document est écoulé');
+      act(() => { tree.unmount(); });
+    });
+
+    it('only counts once the camera is ready', async () => {
+      const ctrl = makeCtrl(cfg());
+      ctrl.apiService.sendCaptureFrame = jest.fn(() => Promise.resolve({ status: 'ko', message: 'x' }));
+      const { Cam } = makeSnapshotCamera();
+      let tree;
+      act(() => {
+        tree = renderer.create(<CameraCapturePage controller={ctrl} CameraComponent={Cam} />);
+      });
+      await runFor(6000); // caméra pas encore prête
+      expect(ctrl.reportCaptureError).not.toHaveBeenCalled();
+      const camera = tree.root.findByType('MockCamera');
+      await act(async () => { camera.props.onCameraReady(); });
+      await runFor(3500);
+      expect(ctrl.reportCaptureError).not.toHaveBeenCalled();
+      await runFor(600);
+      expect(ctrl.reportCaptureError).toHaveBeenCalledWith('capture_timeout');
+      act(() => { tree.unmount(); });
+    });
+
+    it('gives a fresh delay after « Réessayer »', async () => {
+      const ctrl = makeCtrl(cfg());
+      ctrl.apiService.sendCaptureFrame = jest.fn(() => Promise.resolve({ status: 'ko', message: 'x' }));
+      const { Cam } = makeSnapshotCamera();
+      const tree = await start(ctrl, Cam);
+      await runFor(4100);
+      expect(ctrl.reportCaptureError).toHaveBeenCalledTimes(1);
+      await runFor(5000); // feuille d'erreur affichée : hors capture
+      const retry = tree.root.findByProps({ testID: 'capture-retry' });
+      await act(async () => { retry.props.onPress(); });
+      await runFor(3500);
+      expect(ctrl.reportCaptureError).toHaveBeenCalledTimes(1);
+      await runFor(600);
+      expect(ctrl.reportCaptureError).toHaveBeenCalledTimes(2);
+      act(() => { tree.unmount(); });
+    });
+
+    it('restarts the delay for the next step (recto → verso), confirmation time excluded', async () => {
+      const ctrl = makeCtrl(cfg());
+      let calls = 0;
+      ctrl.apiService.sendCaptureFrame = jest.fn(() => {
+        calls += 1;
+        return Promise.resolve(calls === 1 ? { status: 'ok', message: 'OK' } : { status: 'ko', message: 'x' });
+      });
+      ctrl.apiService.generateSignedUploadUrl = jest.fn(() => Promise.resolve({ signedUrl: 'https://s3/signed', key: 'k1' }));
+      ctrl.apiService.uploadBytesToSignedUrl = jest.fn(() => Promise.resolve('https://s3/public.jpg'));
+      ctrl.apiService.applyRequestService = jest.fn(() => Promise.resolve({ success: true }));
+      const { Cam } = makeSnapshotCamera();
+      const tree = await start(ctrl, Cam);
+      await runFor(3000); // recto accepté → écran de confirmation
+      await runFor(6000); // l'utilisateur relit le recto : ne compte pas
+      expect(ctrl.reportCaptureError).not.toHaveBeenCalled();
+
+      const withOpacity = tree.root.findAllByType('TouchableOpacity').filter((t) => t.props.activeOpacity === 0.8);
+      await act(async () => { withOpacity[withOpacity.length - 1].props.onPress(); });
+      // Envoi du recto puis passage au verso : attendre la 1re image du verso.
+      const versoSent = () => ctrl.apiService.sendCaptureFrame.mock.calls.some((c) => c[0].step === 'back');
+      for (let i = 0; i < 100 && !versoSent(); i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        await runFor(100);
+      }
+      expect(versoSent()).toBe(true);
+      // Le délai du verso est entier (4 s), décompté depuis l'ouverture du verso.
+      await runFor(3500);
+      expect(ctrl.reportCaptureError).not.toHaveBeenCalled();
+      await runFor(700);
+      expect(ctrl.reportCaptureError).toHaveBeenCalledWith('capture_timeout');
+      expect(textOf(tree)).toContain('capturer le verso de votre document est écoulé');
+      act(() => { tree.unmount(); });
+    });
+  });
+
+  it('keeps going on an empty status (read as pending)', async () => {
+    const ctrl = makeCtrl({ config: { sessionId: 'test', token: 'tok', captureFrameIntervalMs: 100 } });
+    ctrl.apiService.sendCaptureFrame = jest.fn(() => Promise.resolve({ status: '' }));
+    const { Cam } = makeSnapshotCamera();
+    const tree = await start(ctrl, Cam);
+    await runFor(2000);
+    expect(ctrl.apiService.sendCaptureFrame.mock.calls.length).toBeGreaterThan(5);
+    expect(ctrl.reportCaptureError).not.toHaveBeenCalled();
     act(() => { tree.unmount(); });
   });
 });

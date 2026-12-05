@@ -14,6 +14,13 @@ import { DataleonFlowStep } from '../flow/DataleonFlowStep';
 import { t, customDocLabel } from '../i18n/localizations';
 import { parseColor } from '../utils/color';
 import {
+  CaptureErrorCode,
+  CaptureFrameAction,
+  captureLoopSettingsFromConfig,
+  classifyCaptureResponse,
+  createCaptureLoopTracker,
+} from '../core/captureLoopPolicy';
+import {
   IconIdCard, IconPassport, IconDriverLicense, IconFace, IconClose, IconWarning,
   IconSun, IconEye, IconFileText, IconHand, IconGrid, IconCheck,
 } from '../components/Icons';
@@ -54,7 +61,10 @@ function docNameForPhase(phase) {
   }
 }
 
-function getValidationDefs(phase, hasBackPhase, lang) {
+// `validations` : noms des contrôles renvoyés par l'API (`validations[].name`)
+// qui font échouer l'étape ; `errorMessages` : message dédié par contrôle, le
+// `errorMessage` générique servant de repli. Même contrat que la webview.
+export function getValidationDefs(phase, hasBackPhase, lang) {
   const tr = (key) => t(lang, key);
 
   if (phase === 'back' || (phase === 'front' && !hasBackPhase)) {
@@ -63,6 +73,13 @@ function getValidationDefs(phase, hasBackPhase, lang) {
         path: '/individuals/<id>/verifications/personal-data-checking',
         label: tr('validations.personalData'),
         errorMessage: tr('validations.personalDataError'),
+        validations: ['FullName', 'Country', 'ExpirationDate', 'Age18'],
+        errorMessages: {
+          FullName: tr('validations.personalDataErrors.fullName'),
+          Country: tr('validations.personalDataErrors.countryMismatch'),
+          ExpirationDate: tr('validations.personalDataErrors.expired'),
+          Age18: tr('validations.personalDataErrors.age'),
+        },
         step: 1,
         wait: true,
       },
@@ -70,6 +87,7 @@ function getValidationDefs(phase, hasBackPhase, lang) {
         path: '/individuals/<id>/verifications/blacklist-detection',
         label: tr('validations.blacklist'),
         errorMessage: tr('validations.blacklistError'),
+        validations: ['Blacklist'],
         step: 1,
         wait: false,
       },
@@ -81,6 +99,7 @@ function getValidationDefs(phase, hasBackPhase, lang) {
         path: '/individuals/<id>/verifications/similarity-document',
         label: tr('validations.faceSimilarity'),
         errorMessage: tr('validations.faceSimilarityError'),
+        validations: ['FaceSimilarity'],
         step: 3,
         wait: true,
       },
@@ -88,6 +107,7 @@ function getValidationDefs(phase, hasBackPhase, lang) {
         path: '/individuals/<id>/verifications/facial-classification',
         label: tr('validations.facialClassification'),
         errorMessage: tr('validations.facialClassificationError'),
+        validations: ['Gender'],
         step: 3,
         wait: false,
       },
@@ -96,12 +116,47 @@ function getValidationDefs(phase, hasBackPhase, lang) {
   return [];
 }
 
-function hasValidationFailure(r) {
-  if (r.success === false || r.status === false || r.error != null) return true;
-  const d = r.data;
-  if (d && typeof d === 'object' && (d.success === false || d.status === false || d.error != null))
-    return true;
-  return false;
+function hasFailureFlag(r) {
+  return r.success === false || r.status === false || r.error != null;
+}
+
+/**
+ * Échec d'une validation de confirmation, ou `null` si elle passe.
+ *
+ * Deux sources d'échec :
+ *  1. un indicateur global (`success`/`status` à `false`, `error` présent),
+ *     sur la réponse ou sur `data` ;
+ *  2. un contrôle de `validations[]` attendu par la définition (`def.validations`)
+ *     et renvoyé avec `validate === false` — c'est ainsi que l'API signale un nom
+ *     qui ne correspond pas, une pièce expirée, un mineur ou un visage différent.
+ *     Sans ce second bloc, ces refus n'étaient visibles qu'au back-office.
+ *
+ * @returns {{ name: string|null, message: string } | null}
+ */
+export function getValidationFailure(r, def) {
+  if (!r || typeof r !== 'object') return null;
+  const d = r.data && typeof r.data === 'object' ? r.data : null;
+
+  if (hasFailureFlag(r) || (d && hasFailureFlag(d))) {
+    return { name: null, message: def.errorMessage };
+  }
+
+  const expected = Array.isArray(def.validations) ? def.validations : [];
+  if (expected.length === 0) return null;
+
+  for (const source of [r.validations, d?.validations]) {
+    if (!Array.isArray(source)) continue;
+    const failed = source.find(
+      (v) => v && expected.includes(v.name) && v.validate === false,
+    );
+    if (failed) {
+      return {
+        name: failed.name,
+        message: def.errorMessages?.[failed.name] || def.errorMessage,
+      };
+    }
+  }
+  return null;
 }
 
 function parseRequestApiForm(ctrl) {
@@ -168,6 +223,12 @@ const AnimatedDots = ({ ff }) => {
   );
 };
 
+function newCaptureSessionId() {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -188,16 +249,27 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
   const [confirmStatus, setConfirmStatus] = useState(null);
   const [confirmError, setConfirmError] = useState(null);
 
+  // Capture arrêtée sans succès (limite atteinte, étape fermée par le serveur,
+  // erreurs répétées) : message affiché avec « Réessayer ».
+  const [captureError, setCaptureError] = useState(null);
+
   const loopRef = useRef(true);
   const sendingRef = useRef(false);
-  const sessionId = useRef(
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : `${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`
-  );
+  // Incrémenté à chaque arrêt : une réponse arrivée après un arrêt (délai
+  // écoulé, erreur) appartient à l'essai précédent et est ignorée.
+  const loopGenRef = useRef(0);
+  // Renouvelé quand l'utilisateur relance une capture arrêtée : le serveur
+  // plafonne les images par session et par étape.
+  const sessionId = useRef(newCaptureSessionId());
   const cameraRef = useRef(null);
 
   const ctrl = controller;
+  // Cadence et limites de la boucle (DataleonConfig.captureFrameIntervalMs,
+  // captureMaxAttempts, captureTimeoutMs).
+  const trackerRef = useRef(null);
+  if (trackerRef.current === null) {
+    trackerRef.current = createCaptureLoopTracker(captureLoopSettingsFromConfig(ctrl.config));
+  }
   const insets = useSafeAreaInsets();
   const dash = ctrl.dashboardConfiguration;
   const lang = ctrl.languageCode;
@@ -269,28 +341,65 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
   }, []);
 
   // ---- capture loop ----
+
+  /** Arrêt sans succès : message + « Réessayer », et onResult reçoit DataleonStatus.error. */
+  const failCapture = useCallback((code, apiMessageText) => {
+    loopRef.current = false;
+    loopGenRef.current += 1;
+    let message;
+    if (code === CaptureErrorCode.tooManyAttempts && apiMessageText) {
+      message = apiMessageText.replace(/<\/?k>/g, '');
+    } else if (code === CaptureErrorCode.timeout) {
+      // Message propre à l'étape (recto, verso, passeport, selfie).
+      let step = 'Front';
+      if (phase === 'back') step = 'Back';
+      else if (phase === 'face') step = 'Face';
+      else if (ctrl.documentType === 'passport') step = 'Passport';
+      message = tr(`cameraCapture.captureTimeout${step}`);
+    } else {
+      message = tr('cameraCapture.captureFailed');
+    }
+    setCaptureError(message);
+    setApiStatus(null);
+    if (typeof ctrl.reportCaptureError === 'function') ctrl.reportCaptureError(code);
+    else ctrl.setError?.(code);
+  }, [ctrl, tr, phase]);
+  const failCaptureRef = useRef(failCapture);
+  failCaptureRef.current = failCapture;
+
   const captureAndSend = useCallback(async () => {
-    if (sendingRef.current || !loopRef.current || pendingConfirm || greenOk) return;
+    if (sendingRef.current || !loopRef.current || pendingConfirm || greenOk || captureError) return;
     if (!cameraRef.current || !cameraReady) return;
+    const tracker = trackerRef.current;
+    if (tracker.delayBeforeNextSend() > 0) return;
+    const limit = tracker.limitReached();
+    if (limit) {
+      failCapture(limit);
+      return;
+    }
+
+    const cam = cameraRef.current;
+    // Silencieux d'abord : image du flux vidéo (VisionCamera). Sinon photo sans
+    // son d'obturateur (expo-camera : takePictureAsync({ shutterSound: false })).
+    const takeFn = cam.takeSnapshot
+      ? () => cam.takeSnapshot({ quality: 85 })
+      : (cam.takePictureAsync ?? cam.takePhoto)
+        ? () => (cam.takePictureAsync ?? cam.takePhoto).call(cam, {
+          quality: 0.9,
+          skipProcessing: false,
+          shutterSound: false,
+          mirror: isFace,
+        })
+        : null;
+    if (!takeFn) return;
 
     sendingRef.current = true;
+    tracker.recordSend();
+    const generation = loopGenRef.current;
+    const stale = () => !loopRef.current || generation !== loopGenRef.current;
     try {
-      // expo-camera CameraView uses takePictureAsync({ base64: true })
-      const takeFn = cameraRef.current.takePictureAsync ?? cameraRef.current.takePhoto;
-      if (!takeFn) {
-        sendingRef.current = false;
-        return;
-      }
-      const photo = await takeFn.call(cameraRef.current, {
-        quality: 0.9,
-        skipProcessing: false,
-        shutterSound: false,
-        mirror: isFace,
-      });
-      if (!photo || !photo.uri) {
-        sendingRef.current = false;
-        return;
-      }
+      const photo = await takeFn();
+      if (!photo || !photo.uri) return;
 
       const photoUri = photo.uri;
       // Use actual photo dimensions — expo-camera returns them in width/height
@@ -298,10 +407,7 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
       let ph = photo.height || photo.pictureSize?.height || 0;
 
       // If we couldn't get photo dimensions, skip this frame
-      if (!pw || !ph) {
-        sendingRef.current = false;
-        return;
-      }
+      if (!pw || !ph) return;
 
       // On Android the camera sensor captures in landscape, but the preview
       // is rotated to portrait. If the photo is landscape (w > h) while the
@@ -358,14 +464,14 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
       };
 
       const data = await ctrl.apiService.sendCaptureFrame(payload);
-      const status = data.status;
-      const message = data.message;
+      if (stale()) return;
+      const outcome = classifyCaptureResponse(data);
+      const stop = tracker.recordOutcome(outcome);
 
-      setApiStatus(status ?? null);
-      setApiMessage(message ?? null);
-
-      if (status === 'ok') {
+      if (outcome.action === CaptureFrameAction.accept) {
         loopRef.current = false;
+        setApiStatus('ok');
+        setApiMessage(outcome.message);
         setGreenOk(true);
         setCapturedUri(photo.uri ?? null);
 
@@ -373,20 +479,37 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
           setGreenOk(false);
           setPendingConfirm(true);
         }, 2000);
+        return;
       }
+      if (stop) {
+        failCapture(stop, outcome.message);
+        return;
+      }
+      // Statut vide ou inconnu : lu comme `pending`. Sans message, le conseil
+      // déjà affiché reste.
+      setApiStatus(outcome.status);
+      if (outcome.message) setApiMessage(outcome.message);
     } catch {
-      setApiStatus('ko');
-      setApiMessage(tr('cameraCapture.networkError'));
+      if (stale()) return;
+      const stop = tracker.recordNetworkError();
+      if (stop) {
+        failCapture(stop);
+      } else {
+        setApiStatus('ko');
+        setApiMessage(tr('cameraCapture.networkError'));
+      }
     } finally {
       sendingRef.current = false;
     }
-  }, [phase, isFace, pendingConfirm, greenOk, ctrl, tr, screenW, screenH, cameraReady]);
+  }, [phase, isFace, pendingConfirm, greenOk, captureError, ctrl, tr, screenW, screenH,
+    cameraReady, failCapture, guideW, guideH, guideX, guideY]);
 
-  // Run loop – fires next capture as soon as previous finishes
+  // Run loop – one frame at a time, at least captureFrameIntervalMs apart.
   useEffect(() => {
-    if (pendingConfirm || greenOk) return;
+    if (pendingConfirm || greenOk || captureError) return;
     loopRef.current = true;
     let cancelled = false;
+    let timer = null;
 
     const tick = async () => {
       if (cancelled || !loopRef.current) return;
@@ -394,17 +517,48 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
         await captureAndSend();
       }
       if (!cancelled && loopRef.current) {
-        setTimeout(tick, 0);
+        const wait = trackerRef.current.delayBeforeNextSend();
+        timer = setTimeout(tick, wait > 0 ? wait : (cameraReady ? 0 : 100));
       }
     };
-    const t = setTimeout(tick, 200);
+    timer = setTimeout(tick, 200);
 
     return () => {
       cancelled = true;
       loopRef.current = false;
-      clearTimeout(t);
+      clearTimeout(timer);
     };
-  }, [captureAndSend, pendingConfirm, greenOk, phaseIndex, cameraReady]);
+  }, [captureAndSend, pendingConfirm, greenOk, phaseIndex, cameraReady, captureError]);
+
+  // Nouvelle étape (recto → verso → selfie) : compteurs remis à zéro. Déclaré
+  // AVANT l'effet du délai, pour que le décompte de l'étape reparte de zéro.
+  useEffect(() => {
+    trackerRef.current.reset();
+  }, [phaseIndex]);
+
+  // Délai de l'étape caméra (captureTimeoutMs, 2 min par défaut) : décompte
+  // lancé quand la caméra est prête, suspendu hors capture (validation,
+  // confirmation, erreur). Il repart de zéro à chaque étape, « Réessayer » et
+  // « Reprendre » (reset du tracker). À échéance : plus aucun envoi.
+  useEffect(() => {
+    if (!cameraReady || pendingConfirm || greenOk || captureError) return undefined;
+    const tracker = trackerRef.current;
+    tracker.start();
+    const timer = setTimeout(() => {
+      if (loopRef.current) failCaptureRef.current(CaptureErrorCode.timeout);
+    }, tracker.remainingMs());
+    return () => clearTimeout(timer);
+  }, [cameraReady, pendingConfirm, greenOk, captureError, phaseIndex]);
+
+  const handleCaptureRetry = useCallback(() => {
+    // Nouvelle session : le serveur a pu fermer l'étape de l'ancienne.
+    sessionId.current = newCaptureSessionId();
+    trackerRef.current.reset();
+    setCaptureError(null);
+    setApiStatus(null);
+    setApiMessage(null);
+    ctrl.resumeAfterCaptureError?.();
+  }, [ctrl]);
 
   // ---- ordered docs helper ----
   const orderedDocs = useCallback(() => {
@@ -537,9 +691,10 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
             data: vPayload,
             headers: requestHeaders(),
           });
-          if (hasValidationFailure(resp) && v.wait) {
+          const failure = getValidationFailure(resp, v);
+          if (failure && v.wait) {
             setConfirmStatus('error');
-            setConfirmError(v.errorMessage);
+            setConfirmError(failure.message);
             setConfirmPercent(null);
             setSubmitting(false);
             return;
@@ -644,6 +799,7 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
     setApiStatus(null);
     setApiMessage(null);
     setSubmitting(false);
+    trackerRef.current.reset();
     if (shouldRestartFromFront) setPhaseIndex(0);
   }, [submitting, phase]);
 
@@ -881,6 +1037,28 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
           })}
         </View>
       </View>
+
+      {/* Capture arrêtée sans succès : feuille d'erreur + Réessayer */}
+      {captureError ? (
+        <View style={styles.captureErrorBackdrop}>
+          <View style={styles.captureErrorSheet}>
+            <View style={styles.captureErrorIconWrap}>
+              <IconWarning size={24} color="#EF4444" />
+            </View>
+            <Text style={[styles.captureErrorText, ff]}>{captureError}</Text>
+            <TouchableOpacity
+              style={[styles.fullButton, { backgroundColor: btnColor, marginTop: 24, alignSelf: 'stretch' }]}
+              onPress={handleCaptureRetry}
+              activeOpacity={0.8}
+              testID="capture-retry"
+            >
+              <Text style={[styles.buttonText, { color: btnTextColor }, ff]}>
+                {tr('cameraCapture.captureRetry')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 };
@@ -944,6 +1122,20 @@ const styles = StyleSheet.create({
     position: 'absolute', bottom: 32, flexDirection: 'row', alignSelf: 'center', zIndex: 10, elevation: 10,
   },
   phaseDot: { width: 32, height: 4, borderRadius: 2, marginHorizontal: 3 },
+  // Feuille d'erreur de capture (même style que la webview)
+  captureErrorBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end', zIndex: 20, elevation: 20,
+  },
+  captureErrorSheet: {
+    backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    paddingHorizontal: 24, paddingTop: 24, paddingBottom: 40, alignItems: 'center',
+  },
+  captureErrorIconWrap: {
+    width: 48, height: 48, borderRadius: 24, backgroundColor: '#FEF2F2',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  captureErrorText: { color: '#111827', fontSize: 16, lineHeight: 24, textAlign: 'center', marginTop: 16 },
 });
 
 export default CameraCapturePage;

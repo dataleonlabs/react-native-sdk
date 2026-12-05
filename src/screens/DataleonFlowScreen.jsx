@@ -42,11 +42,11 @@ const DataleonFlowScreen = ({
 
   const handleChange = useCallback(() => {
     const result = ctrl.result;
-    if (
-      result.status !== DataleonStatus.idle &&
-      result.status !== DataleonStatus.started &&
-      result.status !== lastReportedStatusRef.current
-    ) {
+    if (result.status === DataleonStatus.idle || result.status === DataleonStatus.started) {
+      // Retour en cours de parcours (ex. capture relancée après une erreur) :
+      // la prochaine erreur doit être signalée même si c'est la même.
+      lastReportedStatusRef.current = null;
+    } else if (result.status !== lastReportedStatusRef.current) {
       lastReportedStatusRef.current = result.status;
       onResult?.(result);
     }

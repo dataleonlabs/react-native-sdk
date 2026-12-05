@@ -17,6 +17,22 @@ export class DataleonApiException extends Error {
   }
 }
 
+/** Corps `{"status": "error", ...}` d'une réponse HTTP en échec, sinon null. */
+async function captureErrorBody(response) {
+  try {
+    const text = await response.text();
+    if (!text) return null;
+    const data = JSON.parse(text);
+    if (data && typeof data === 'object' && !Array.isArray(data)
+        && typeof data.status === 'string' && data.status.trim().toLowerCase() === 'error') {
+      return data;
+    }
+  } catch (_) {
+    // Corps illisible (HTML de passerelle, texte brut) : erreur réseau.
+  }
+  return null;
+}
+
 export class DataleonApiService {
   constructor(config) {
     this.config = config;
@@ -175,6 +191,13 @@ export class DataleonApiService {
     });
 
     if (response.status < 200 || response.status >= 300) {
+      // Contrat de l'API : une requête qu'elle ne peut pas traiter (requête
+      // invalide, jeton refusé, panne) répond `{"status": "error", ...}` en
+      // 4xx/5xx. La renvoyer ne sert à rien : la réponse remonte telle quelle
+      // pour que la boucle s'arrête tout de suite. Sans ce corps (passerelle,
+      // coupure), c'est une erreur réseau, tolérée quelques fois.
+      const error = await captureErrorBody(response);
+      if (error) return error;
       throw new DataleonApiException('Failed to send capture frame', response.status);
     }
 

@@ -12,6 +12,32 @@ describe('DataleonConfig', () => {
     expect(cfg.appVersion).toBe('2.0.0');
   });
 
+  it('capture loop settings default to 400 ms / 300 images / 6 min', () => {
+    const cfg = new DataleonConfig({ sessionId: 's', token: 't' });
+    expect(cfg.captureFrameIntervalMs).toBe(400);
+    expect(cfg.captureMaxAttempts).toBe(300);
+    expect(cfg.captureTimeoutMs).toBe(120000);
+  });
+
+  it('capture loop settings can be set by the integration', () => {
+    const cfg = new DataleonConfig({
+      sessionId: 's', token: 't',
+      captureFrameIntervalMs: 500, captureMaxAttempts: 40, captureTimeoutMs: 30000,
+    });
+    expect(cfg.captureFrameIntervalMs).toBe(500);
+    expect(cfg.captureMaxAttempts).toBe(40);
+    expect(cfg.captureTimeoutMs).toBe(30000);
+  });
+
+  it.each([
+    [{ captureMaxAttempts: 0 }],
+    [{ captureMaxAttempts: 2.5 }],
+    [{ captureTimeoutMs: 0 }],
+    [{ captureFrameIntervalMs: -1 }],
+  ])('rejects invalid capture setting %p', (extra) => {
+    expect(() => new DataleonConfig({ sessionId: 's', token: 't', ...extra })).toThrow();
+  });
+
   it('allows custom appVersion', () => {
     const cfg = new DataleonConfig({ sessionId: 's', token: 't', appVersion: '2.0.0' });
     expect(cfg.appVersion).toBe('2.0.0');

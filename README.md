@@ -230,6 +230,19 @@ export default function App() {
 |-------------|----------|----------|------------------------------------------|
 | `sessionId` | `string` | ✅       | Session ID provided by the Dataleon API  |
 | `token`     | `string` | ✅       | Dataleon token generated or retrieved by your backend |
+| `captureFrameIntervalMs` | `number` | | Minimum delay between two images sent to the real-time analysis (default `400`) |
+| `captureMaxAttempts` | `number` | | Maximum images sent for one capture step — front, back or selfie (default `300`) |
+| `captureTimeoutMs` | `number` | | Maximum duration of **each** camera step (front, back, selfie), in ms (default `120000`, 2 min) |
+
+During capture, the SDK takes silent snapshots of the camera stream (`takeSnapshot` with react-native-vision-camera; `takePictureAsync({ shutterSound: false })` with expo-camera) and sends them one at a time until the document is accepted. The `captureTimeoutMs` delay starts when the step's camera is ready and restarts for every step (front accepted → 2 minutes for the back, etc.), on **Try again** and on **Retake**; time spent outside the camera (confirmation screen, other screens) does not count. When it expires, image sending and API calls stop at once, even with an analysis in flight, and the screen shows a step-specific message, e.g. "The time allowed to capture the front of your document has expired. Make sure it is well lit and fully visible within the frame, then restart the capture." The server closes a step after 300 images or 6 minutes anyway. For a short, repeatable check (e.g. before each ride), lower the limits:
+
+```js
+const config = new DataleonConfig({
+  sessionId, token,
+  captureMaxAttempts: 60,
+  captureTimeoutMs: 45000,
+});
+```
 
 ### Authentication contract
 
@@ -269,6 +282,24 @@ Status constants returned in `onResult`:
 | `DataleonStatus.failed`    | `"FAILED"`    | Verification failed               |
 | `DataleonStatus.error`     | `"ERROR"`     | Technical error                   |
 | `DataleonStatus.aborted`   | `"ABORTED"`   | Flow aborted                      |
+
+---
+
+### Capture errors
+
+When the real-time capture stops without success, the user sees a message with a **Try again** button, and `onResult` receives `DataleonStatus.error` with one of these codes in `result.error`. The flow stays open: if the user tries again and it fails again, the error is reported again.
+
+| Code | Cause |
+|---|---|
+| `capture_timeout` | `captureTimeoutMs` (2 min by default) elapsed on a camera step without an accepted image |
+| `capture_max_attempts` | `captureMaxAttempts` images sent without success |
+| `capture_too_many_attempts` | the server closed the step (300 images or 6 minutes) |
+| `capture_api_error` | the API answered `status: "error"` (invalid request, token refused, server failure): immediate stop, no retry |
+| `capture_network_error` | 3 network or HTTP errors in a row (HTTP answer without a `status: "error"` body) |
+
+A rejected image (`ko`: no card, blurry, out of the frame…) is not an error: its message guides the user and the capture continues.
+
+The API always answers one of four statuses: `pending` (good image, verification in progress), `ok` (step validated), `ko` (image rejected, keep going) or `error` (stop). An empty, missing or unknown status is read as `pending`: the capture keeps going, bounded by `captureTimeoutMs` and `captureMaxAttempts`.
 
 ---
 

@@ -50,6 +50,21 @@ if (VisionCameraModule) {
     }, [device]);
 
     useImperativeHandle(ref, () => ({
+      // Image du flux vidéo, sans son d'obturateur (contrairement à takePhoto
+      // sur iOS) : c'est ce qu'utilise la capture temps réel. iOS lit la
+      // dernière image du flux vidéo (d'où `video` activé ci-dessous) ; Android
+      // copie la vue d'aperçu.
+      takeSnapshot: async (opts) => {
+        if (!cameraRef.current) return null;
+        const snapshot = await cameraRef.current.takeSnapshot({
+          quality: opts?.quality ?? 85,
+        });
+        return {
+          uri: snapshot.path.startsWith('file://') ? snapshot.path : `file://${snapshot.path}`,
+          width: snapshot.width,
+          height: snapshot.height,
+        };
+      },
       takePictureAsync: async (opts) => {
         if (!cameraRef.current) return null;
         const photo = await cameraRef.current.takePhoto({
@@ -88,6 +103,7 @@ if (VisionCameraModule) {
         format={format}
         isActive={true}
         photo={true}
+        video={true}
         onInitialized={() => onCameraReady?.()}
       />
     );

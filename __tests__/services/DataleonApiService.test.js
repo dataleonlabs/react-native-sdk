@@ -141,6 +141,34 @@ describe('DataleonApiService', () => {
       })).rejects.toThrow('Failed to send capture frame');
     });
 
+    it.each([400, 403, 500])('returns the API error body on HTTP %i', async (code) => {
+      fetch.mockResolvedValueOnce({
+        status: code,
+        text: async () => JSON.stringify({
+          status: 'error', message: 'Missing fields: step', details: { reason: 'missing_fields' },
+        }),
+      });
+      const result = await service.sendCaptureFrame({
+        imageUri: 'f', step: 's', document_type: 'd',
+        document_country: 'c', language: 'l', session_id: 'i',
+        screen_w: 0, screen_h: 0, overlay_x: 0, overlay_y: 0, overlay_w: 0, overlay_h: 0,
+      });
+      expect(result.status).toBe('error');
+      expect(result.details).toEqual({ reason: 'missing_fields' });
+    });
+
+    it.each([
+      ['an old ko body', JSON.stringify({ status: 'ko' })],
+      ['an HTML gateway page', '<html>502 Bad Gateway</html>'],
+    ])('still throws on HTTP error with %s', async (_label, body) => {
+      fetch.mockResolvedValueOnce({ status: 502, text: async () => body });
+      await expect(service.sendCaptureFrame({
+        imageUri: 'f', step: 's', document_type: 'd',
+        document_country: 'c', language: 'l', session_id: 'i',
+        screen_w: 0, screen_h: 0, overlay_x: 0, overlay_y: 0, overlay_w: 0, overlay_h: 0,
+      })).rejects.toThrow('Failed to send capture frame');
+    });
+
     it('returns empty object for empty response', async () => {
       fetch.mockResolvedValueOnce({
         status: 200,

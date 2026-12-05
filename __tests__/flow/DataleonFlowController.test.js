@@ -203,6 +203,26 @@ describe('DataleonFlowController', () => {
       ctrl.abort();
       expect(ctrl.result.status).toBe(DataleonStatus.aborted);
     });
+
+    it('reportCaptureError reports the capture error code', () => {
+      const ctrl = makeController();
+      ctrl.reportCaptureError('capture_timeout');
+      expect(ctrl.result).toEqual({ status: DataleonStatus.error, error: 'capture_timeout' });
+    });
+
+    it('resumeAfterCaptureError puts the flow back to started', () => {
+      const ctrl = makeController();
+      ctrl.reportCaptureError('capture_max_attempts');
+      ctrl.resumeAfterCaptureError();
+      expect(ctrl.result.status).toBe(DataleonStatus.started);
+    });
+
+    it('resumeAfterCaptureError leaves other statuses untouched', () => {
+      const ctrl = makeController();
+      ctrl.finish();
+      ctrl.resumeAfterCaptureError();
+      expect(ctrl.result.status).toBe(DataleonStatus.finished);
+    });
   });
 
   describe('setters', () => {

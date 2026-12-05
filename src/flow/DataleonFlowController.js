@@ -667,6 +667,22 @@ export class DataleonFlowController {
     this._notify();
   }
 
+  /**
+   * La capture temps réel s'est arrêtée sans succès : onResult reçoit
+   * DataleonStatus.error avec `code` (capture_timeout, capture_max_attempts…).
+   * Le parcours reste ouvert : l'utilisateur peut réessayer.
+   */
+  reportCaptureError(code) {
+    this.setError(code);
+  }
+
+  /** Capture relancée après une erreur : le parcours repart (`started`). */
+  resumeAfterCaptureError() {
+    if (this._result.status !== DataleonStatus.error) return;
+    this._result = { status: DataleonStatus.started };
+    this._notify();
+  }
+
   saveStepResult(step, result) {
     this._stepResults.set(step, result);
     this._notify();

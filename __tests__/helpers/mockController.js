@@ -37,6 +37,8 @@ export function makeMockController(overrides = {}) {
     cancel: jest.fn(),
     fail: jest.fn(),
     setError: jest.fn(),
+    reportCaptureError: jest.fn(),
+    resumeAfterCaptureError: jest.fn(),
     abort: jest.fn(),
     reset: jest.fn(),
     dispose: jest.fn(),
