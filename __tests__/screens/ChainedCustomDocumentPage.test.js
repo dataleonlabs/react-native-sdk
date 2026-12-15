@@ -114,7 +114,7 @@ describe('ChainedCustomDocumentPage', () => {
     act(() => { tree.unmount(); });
   });
 
-  it('calls previousStep when back is pressed and no options to go back to', () => {
+  it('exits the chained flow when back is pressed and no options to go back to', () => {
     const ctrl = makeMockController({
       activeChainedDocument: {
         key: 'simple_doc',
@@ -125,7 +125,7 @@ describe('ChainedCustomDocumentPage', () => {
     act(() => { tree = renderer.create(<ChainedCustomDocumentPage controller={ctrl} />); });
     const buttons = tree.root.findAllByType('TouchableOpacity');
     act(() => { buttons[0].props.onPress(); });
-    expect(ctrl.previousStep).toHaveBeenCalled();
+    expect(ctrl.exitChainedDocumentFlow).toHaveBeenCalled();
     act(() => { tree.unmount(); });
   });
 

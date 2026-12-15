@@ -5,7 +5,22 @@ import {
 import { t, enrichCustomDoc, customDocLabel } from '../i18n/localizations';
 import { parseColor } from '../utils/color';
 import StepScaffold from '../widgets/StepScaffold';
-import { IconChevronRight } from '../components/Icons';
+import { IconArrowRight } from '../components/Icons';
+
+const FALLBACK_ICON = 'https://customer-assets.eu-west-1.dataleon.ai/kyc-assets/external-id-card-branding-yogi-aprelliyanto-detailed-outline-yogi-aprelliyanto.png';
+
+/** Documents personnalisés sélectionnables : ni chaînés, ni désactivés (conditionStatus: false). */
+function selectableCustomDocuments(documents) {
+  if (!Array.isArray(documents)) return [];
+  return documents.filter((doc) => doc && typeof doc === 'object' &&
+    doc.conditionStatus !== false &&
+    !(doc.enableDocumentChain === true && typeof doc.previousDocumentKey === 'string' && doc.previousDocumentKey));
+}
+
+function textValue(source, key) {
+  const value = source?.[key];
+  return typeof value === 'string' ? value.trim() : '';
+}
 
 const STANDARD_DOCUMENTS = [
   { key: 'id', icon: 'https://customer-assets.eu-west-1.dataleon.ai/kyc-assets/external-id-card-branding-yogi-aprelliyanto-detailed-outline-yogi-aprelliyanto.png' },
@@ -47,7 +62,7 @@ const DocumentTypePage = ({ controller }) => {
   const uniformColor = adConfig.uniformPrincipalColor === true;
   const buttonColor = parseColor(dash.buttonColor, '#111827');
   const activation = dash.kycDocumentTypeActivation ?? {};
-  const customDocuments = controller.visibleCustomDocuments ?? dash.kycCustomDocuments ?? [];
+  const customDocuments = controller.visibleCustomDocuments ?? selectableCustomDocuments(dash.kycCustomDocuments);
   const propertiesValidators = controller.requestConfig?.properties_validators ?? [];
   const ff = controller.customFontFamily ? { fontFamily: controller.customFontFamily } : null;
 
@@ -63,10 +78,11 @@ const DocumentTypePage = ({ controller }) => {
     })),
     ...customDocuments.map((doc) => {
       const enriched = enrichCustomDoc(doc, propertiesValidators);
+      const icon = textValue(doc, 'icon');
       return {
         keyName: doc.key,
         label: customDocLabel(lang, enriched),
-        iconUrl: 'https://customer-assets.eu-west-1.dataleon.ai/kyc-assets/external-id-card-branding-yogi-aprelliyanto-detailed-outline-yogi-aprelliyanto.png',
+        iconUrl: icon || FALLBACK_ICON,
         raw: enriched,
       };
     }),
@@ -106,13 +122,20 @@ const DocumentTypePage = ({ controller }) => {
     controller.nextStep();
   };
 
+  // Titre et description personnalisables (webviewConfig / contents-configs).
+  const wc = controller.webviewConfig ?? {};
+  const title = textValue(wc, 'documentType_title') || textValue(wc, 'document_type_title') ||
+    tr('documentTypeStep.title');
+  const description = textValue(wc, 'documentType_description') ||
+    textValue(wc, 'document_type_description') || tr('documentTypeStep.description');
+
   return (
     <StepScaffold
       controller={controller}
-      title={tr('documentTypeStep.title')}
-      description={tr('documentTypeStep.description')}
+      title={title}
+      description={description}
     >
-      <View style={{ marginTop: 12 }}>
+      <View style={{ marginTop: 20 }}>
         {documents.map((item, index) => (
           <React.Fragment key={item.keyName}>
             {index > 0 && <View style={{ height: 10 }} />}
@@ -123,7 +146,7 @@ const DocumentTypePage = ({ controller }) => {
             >
               <Image source={{ uri: item.iconUrl }} style={[styles.docIcon, tintColor ? { tintColor } : null]} resizeMode="contain" />
               <Text style={[styles.docLabel, ff]}>{item.label}</Text>
-              <IconChevronRight size={20} color="#9CA3AF" />
+              <IconArrowRight size={20} color="#000000" />
             </TouchableOpacity>
           </React.Fragment>
         ))}
@@ -134,13 +157,11 @@ const DocumentTypePage = ({ controller }) => {
 
 const styles = StyleSheet.create({
   docRow: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: '#F9FAFB',
-    borderWidth: 1, borderColor: '#F3F4F6',
-    paddingHorizontal: 16, paddingVertical: 14,
-    borderRadius: 10,
+    flexDirection: 'row', alignItems: 'center', backgroundColor: '#F7F7F7',
+    paddingHorizontal: 12, paddingVertical: 12, borderRadius: 4,
   },
-  docIcon: { width: 34, height: 34 },
-  docLabel: { flex: 1, fontSize: 16, fontWeight: '500', color: '#111827', marginLeft: 14 },
+  docIcon: { width: 36, height: 36 },
+  docLabel: { flex: 1, fontSize: 15, fontWeight: '400', color: '#000000', marginLeft: 16 },
 });
 
 export default DocumentTypePage;

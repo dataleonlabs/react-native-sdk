@@ -218,3 +218,52 @@ describe('DocumentTypePage', () => {
     act(() => { tree.unmount(); });
   });
 });
+
+describe('DocumentTypePage — parité Flutter', () => {
+  const labels = (tree) => tree.root.findAll((n) => n.type === 'Text')
+    .map((n) => [].concat(n.props.children).filter((c) => typeof c === 'string').join(''));
+
+  it('uses the custom title/description from webviewConfig', () => {
+    const ctrl = makeMockController({
+      dashboardConfiguration: { kycDocumentTypeActivation: { id: true } },
+      webviewConfig: { documentType_title: 'Choisissez', document_type_description: 'Une pièce' },
+    });
+    let tree;
+    act(() => { tree = renderer.create(<DocumentTypePage controller={ctrl} />); });
+    expect(labels(tree)).toEqual(expect.arrayContaining(['Choisissez', 'Une pièce']));
+    act(() => { tree.unmount(); });
+  });
+
+  it('hides deactivated and chained custom documents without visibleCustomDocuments', () => {
+    const ctrl = makeMockController({
+      visibleCustomDocuments: undefined,
+      dashboardConfiguration: {
+        kycDocumentTypeActivation: {},
+        kycCustomDocuments: [
+          { key: 'shown', name: 'Shown' },
+          { key: 'off', name: 'Off', conditionStatus: false },
+          { key: 'chained', name: 'Chained', enableDocumentChain: true, previousDocumentKey: 'shown' },
+        ],
+      },
+    });
+    let tree;
+    act(() => { tree = renderer.create(<DocumentTypePage controller={ctrl} />); });
+    const text = labels(tree);
+    expect(text).toContain('Shown');
+    expect(text).not.toContain('Off');
+    expect(text).not.toContain('Chained');
+    act(() => { tree.unmount(); });
+  });
+
+  it('uses the custom document icon when provided', () => {
+    const ctrl = makeMockController({
+      visibleCustomDocuments: [{ key: 'c1', name: 'C1', icon: ' https://cdn.example.com/c1.png ' }],
+      dashboardConfiguration: { kycDocumentTypeActivation: {} },
+    });
+    let tree;
+    act(() => { tree = renderer.create(<DocumentTypePage controller={ctrl} />); });
+    const img = tree.root.findAllByType('Image')[0];
+    expect(img.props.source).toEqual({ uri: 'https://cdn.example.com/c1.png' });
+    act(() => { tree.unmount(); });
+  });
+});

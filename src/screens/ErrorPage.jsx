@@ -44,13 +44,13 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 22, fontWeight: '700', color: '#111827', textAlign: 'center', letterSpacing: -0.4,
   },
-  description: { fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 22 },
+  description: { fontSize: 14, color: '#9CA3AF', textAlign: 'center', lineHeight: 22.4 },
   closeButton: {
-    width: '100%', height: 54, borderRadius: 8, backgroundColor: '#DC2626',
+    width: '100%', height: 52, borderRadius: 14, backgroundColor: '#DC2626',
     alignItems: 'center', justifyContent: 'center',
     ...Platform.select({ ios: { shadowColor: '#DC2626', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8 }, android: { elevation: 4 } }),
   },
-  closeText: { color: '#FFF', fontWeight: '600', fontSize: 16, letterSpacing: 0.3 },
+  closeText: { color: '#FFF', fontWeight: '600', fontSize: 15, letterSpacing: 0.3 },
 });
 
 export default ErrorPage;

@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { parseColor } from '../utils/color';
-import { IconBack, IconZap } from '../components/Icons';
+import { IconBack } from '../components/Icons';
+import { t } from '../i18n/localizations';
 
 const CUSTOMER_ASSETS_BASE = 'https://customer-assets.eu-west-1.dataleon.ai';
 
@@ -16,127 +17,137 @@ export function getLogoInfo(dash) {
   const rawLogoUrl =
     dash.logoAppURL ?? dash.logoAppUrl ?? dash.logoAoppURL ?? dash.logoAoppUrl ??
     dash.logoURLApp ?? dash.faviconURLApp ?? dash.logo ?? null;
+  // La config workspace fournit en général la HAUTEUR (logoHeight) mais pas la
+  // largeur. On signale si une largeur explicite a été fournie : sinon la
+  // largeur sera dérivée du ratio réel du logo pour respecter la hauteur.
+  const hasConfigWidth =
+    (typeof dash.logoWidth === 'number' && dash.logoWidth > 0) ||
+    (typeof dash.logoAppWidth === 'number' && dash.logoAppWidth > 0);
   return {
     logoUrl: resolveLogoUrl(rawLogoUrl),
     logoHeight: (typeof dash.logoHeight === 'number' && dash.logoHeight > 0 ? dash.logoHeight
       : typeof dash.logoAppHeight === 'number' && dash.logoAppHeight > 0 ? dash.logoAppHeight : 34),
     logoWidth: (typeof dash.logoWidth === 'number' && dash.logoWidth > 0 ? dash.logoWidth
       : typeof dash.logoAppWidth === 'number' && dash.logoAppWidth > 0 ? dash.logoAppWidth : 82),
+    hasConfigWidth,
   };
 }
 
-function stepLabel(lang) {
-  if (lang?.startsWith('ar')) return 'خطوة';
-  if (lang?.startsWith('fr')) return 'Étape';
-  if (lang?.startsWith('es')) return 'Paso';
-  if (lang?.startsWith('de')) return 'Schritt';
-  if (lang?.startsWith('it')) return 'Fase';
-  if (lang?.startsWith('pt')) return 'Etapa';
-  if (lang?.startsWith('nl')) return 'Stap';
-  return 'Step';
-}
-
-function progressSuffix(lang) {
-  if (lang?.startsWith('ar')) return 'من التقدم';
-  if (lang?.startsWith('fr')) return 'de progression';
-  if (lang?.startsWith('es')) return 'de progreso';
-  if (lang?.startsWith('de')) return 'Fortschritt';
-  if (lang?.startsWith('it')) return 'di avanzamento';
-  if (lang?.startsWith('pt')) return 'de progresso';
-  if (lang?.startsWith('nl')) return 'voortgang';
-  return 'progress';
-}
-
 /**
- * Shared page header — mirrors Flutter's DataleonStepHeader exactly.
- * Progress bar layout: [75%] [spacer] [Étape 3/4]
- *                      [==========================--]
+ * Shared page header — mirrors Flutter's DataleonStepHeader (2.0.13).
+ * Progress block (when progressBarEnabled):
+ *   [75% progression]
+ *   [==========================--]
+ *                       [Étape 3/4]
+ * Header row: [back?] [logo?] ......................
  * Back button omitted when onBack is null/undefined (welcome page).
+ * No close button: the SDK does not impose one — the host app adds its own
+ * close/dismiss control around the flow if it wants it (its own design).
  */
 const DataleonHeader = ({ controller, onBack }) => {
   const dash = controller.dashboardConfiguration ?? {};
   const adConfig = controller.advancedDesignConfiguration ?? {};
   const lang = controller.languageCode ?? 'fr';
+  const [logoFailed, setLogoFailed] = React.useState(false);
+  const [logoAspect, setLogoAspect] = React.useState(null);
 
-  const uniformColor = adConfig.uniformPrincipalColor === true;
-  const buttonColor = parseColor(dash.buttonColor, '#111827');
+  // Flutter : couleur client (buttonColor, repli #CF1744) pour la progression,
+  // le retour et la fermeture — indépendamment de uniformPrincipalColor.
+  const clientColor = parseColor(dash.buttonColor, '#CF1744');
 
-  const { logoUrl, logoHeight, logoWidth } = getLogoInfo(dash);
+  const { logoUrl, logoHeight, logoWidth, hasConfigWidth } = getLogoInfo(dash);
+
+  // Pas de largeur dans la config : on mesure le logo pour dériver sa largeur
+  // à partir de la hauteur demandée (sinon il serait bridé par la largeur par
+  // défaut et apparaîtrait plus petit que la hauteur configurée).
+  React.useEffect(() => {
+    if (!logoUrl || hasConfigWidth || typeof Image.getSize !== 'function') return undefined;
+    let active = true;
+    Image.getSize(
+      logoUrl,
+      (w, h) => { if (active && w > 0 && h > 0) setLogoAspect(w / h); },
+      () => {},
+    );
+    return () => { active = false; };
+  }, [logoUrl, hasConfigWidth]);
+
+  // Largeur finale : celle de la config si fournie, sinon hauteur × ratio réel
+  // (repli sur logoWidth tant que la mesure n'est pas arrivée).
+  const renderLogoWidth = hasConfigWidth
+    ? logoWidth
+    : (logoAspect ? Math.round(logoHeight * logoAspect) : logoWidth);
 
   const progressEnabled = adConfig.progressBarEnabled === true;
-  const progressCurrent = typeof adConfig.progressBarCurrent === 'number' ? adConfig.progressBarCurrent : 0;
-  const progressTotal = typeof adConfig.progressBarTotal === 'number' ? adConfig.progressBarTotal : 0;
-  const progressPct = progressTotal > 0 ? Math.round((progressCurrent / progressTotal) * 100) : 0;
+  const progressCurrent = typeof adConfig.progressBarCurrent === 'number' ? Math.trunc(adConfig.progressBarCurrent) : 0;
+  const progressTotal = typeof adConfig.progressBarTotal === 'number' ? Math.trunc(adConfig.progressBarTotal) : 0;
   const progressFrac = progressTotal > 0 ? Math.min(1, Math.max(0, progressCurrent / progressTotal)) : 0;
+  const progressPct = Math.round(progressFrac * 100);
+  const stepText = progressTotal > 0
+    ? `${t(lang, 'common.stepLabel')} ${progressCurrent}/${progressTotal}`
+    : '';
 
   const ff = controller.customFontFamily ? { fontFamily: controller.customFontFamily } : null;
 
   return (
     <View>
-      {progressEnabled && progressTotal > 0 ? (
-        <View style={styles.progressWrap}>
-          {/* [75%  de progression] — one row, large bold % + smaller suffix */}
-          <View style={styles.progressTopRow}>
-            <Text style={[styles.progressPct, { color: buttonColor }, ff]}>{progressPct}%</Text>
-            <Text style={[styles.progressSuffix, { color: buttonColor }, ff]}>{` ${progressSuffix(lang)}`}</Text>
+      {progressEnabled ? (
+        <>
+          <View style={styles.progressWrap} testID="header-progress">
+            <View style={styles.progressTopRow}>
+              <Text style={[styles.progressPct, { color: clientColor }, ff]}>{`${progressPct}%`}</Text>
+              <Text style={[styles.progressSuffix, { color: clientColor }, ff]}>{t(lang, 'common.progressLabel')}</Text>
+            </View>
+            <View style={styles.progressTrack}>
+              <View style={[styles.progressFill, { width: `${progressFrac * 100}%`, backgroundColor: clientColor }]} />
+            </View>
+            <Text style={[styles.progressEtape, { color: clientColor }, ff]}>{stepText}</Text>
           </View>
-          {/* full-width bar */}
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${progressFrac * 100}%`, backgroundColor: buttonColor }]} />
-          </View>
-          {/* Étape 3/4 — right-aligned under bar */}
-          <Text style={[styles.progressEtape, { color: buttonColor }, ff]}>
-            {`${stepLabel(lang)} ${progressCurrent}/${progressTotal}`}
-          </Text>
           <View style={styles.progressDivider} />
-        </View>
+        </>
       ) : null}
 
       <View style={styles.headerRow}>
         {onBack != null ? (
           <TouchableOpacity
-            style={styles.backBtn}
+            style={styles.iconBtn}
             onPress={onBack}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             accessibilityRole="button"
+            testID="header-back"
           >
-            <IconBack size={18} color={uniformColor ? buttonColor : '#111827'} />
+            <IconBack size={18} color={clientColor} />
           </TouchableOpacity>
         ) : null}
-        {onBack != null ? <View style={{ width: 4 }} /> : null}
-        {logoUrl ? (
-          <Image source={{ uri: logoUrl }} style={{ height: logoHeight, width: logoWidth }} resizeMode="contain" />
-        ) : (
-          <View style={[styles.logoFallback, { backgroundColor: buttonColor }]}>
-            <IconZap size={16} color="#FFF" />
-          </View>
-        )}
+        <View style={{ width: 4 }} />
+        {logoUrl && !logoFailed ? (
+          <Image
+            source={{ uri: logoUrl }}
+            style={{ height: logoHeight, width: renderLogoWidth }}
+            resizeMode="contain"
+            onError={() => setLogoFailed(true)}
+            testID="header-logo"
+          />
+        ) : null}
+        <View style={{ flex: 1 }} />
       </View>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  progressWrap: { paddingHorizontal: 24, paddingTop: 20 },
-  progressTopRow: { flexDirection: 'row', alignItems: 'baseline', marginLeft: 36 },
-  progressPct: { fontSize: 18, fontWeight: '800', lineHeight: 26 },
-  progressSuffix: { fontSize: 10, fontWeight: '400' },
-  progressTrack: { height: 5, backgroundColor: '#E2E8F0', borderRadius: 999, overflow: 'hidden', marginLeft: 36 },
+  progressWrap: { paddingLeft: 56, paddingRight: 28, paddingTop: 22, maxWidth: 56 + 292 + 28 },
+  progressTopRow: { flexDirection: 'row', alignItems: 'flex-end' },
+  progressPct: { fontSize: 18, fontWeight: '800', lineHeight: 18 },
+  progressSuffix: { fontSize: 10, fontWeight: '500', lineHeight: 10, marginLeft: 3, marginBottom: 1 },
+  progressTrack: { height: 5, backgroundColor: '#E2E8F0', borderRadius: 999, overflow: 'hidden', marginTop: 6 },
   progressFill: { height: '100%', borderRadius: 999 },
-  progressEtape: { fontSize: 10, fontWeight: '600', textAlign: 'right' },
-  progressDivider: { height: 1, backgroundColor: '#E5E7EB', marginTop: 10 },
+  progressEtape: { fontSize: 10, fontWeight: '500', lineHeight: 10, textAlign: 'right', marginTop: 4 },
+  progressDivider: { height: 1, backgroundColor: '#E5E7EB', marginTop: 10, marginHorizontal: 28 },
   headerRow: {
     flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: 24, paddingTop: 14, paddingBottom: 8,
+    paddingLeft: 24, paddingRight: 28, paddingTop: 14, paddingBottom: 8,
   },
-  backBtn: {
-    width: 40, height: 40, borderRadius: 12, backgroundColor: '#F3F4F6',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  logoFallback: {
-    width: 36, height: 36, borderRadius: 10,
-    alignItems: 'center', justifyContent: 'center',
-  },
+  iconBtn: { padding: 2, borderRadius: 8 },
 });
 
 export default DataleonHeader;

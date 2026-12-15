@@ -34,10 +34,10 @@ export const CaptureFrameAction = Object.freeze({
 });
 
 export const DEFAULT_CAPTURE_LOOP_SETTINGS = Object.freeze({
-  minFrameIntervalMs: 400,
+  minFrameIntervalMs: 0,
   maxAttempts: 300,
   // Par étape caméra ; le décompte part à start() (caméra prête).
-  timeoutMs: 2 * 60 * 1000,
+  timeoutMs: 3 * 60 * 1000,
   // Erreurs réseau / HTTP tolérées à la suite.
   maxConsecutiveErrors: 3,
 });
@@ -137,6 +137,9 @@ export function createCaptureLoopTracker(settings = DEFAULT_CAPTURE_LOOP_SETTING
       if (lastSendAt === null) return 0;
       return Math.max(0, s.minFrameIntervalMs - (now() - lastSendAt));
     },
+
+    /** Vrai si un envoi peut partir maintenant (cadence respectée). */
+    get canSendNow() { return tracker.delayBeforeNextSend() === 0; },
 
     recordSend() {
       tracker.start();

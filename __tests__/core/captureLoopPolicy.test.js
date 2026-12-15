@@ -60,7 +60,7 @@ describe('classifyCaptureResponse', () => {
 describe('captureLoopSettingsFromConfig', () => {
   it('uses defaults when the config has none', () => {
     expect(captureLoopSettingsFromConfig({})).toMatchObject({
-      minFrameIntervalMs: 400, maxAttempts: 300, timeoutMs: 120000,
+      minFrameIntervalMs: 0, maxAttempts: 300, timeoutMs: 180000,
     });
   });
 
@@ -132,16 +132,16 @@ describe('createCaptureLoopTracker', () => {
     expect(t.limitReached()).toBe(CaptureErrorCode.timeout);
   });
 
-  it('each new step gets the full 2 minutes again', () => {
+  it('each new step gets the full 3 minutes again', () => {
     const t = make({});
     t.start();
-    now += 119000;
+    now += 179000;
     expect(t.remainingMs()).toBe(1000);
     t.reset(); // recto validé → verso
-    expect(t.remainingMs()).toBe(120000);
+    expect(t.remainingMs()).toBe(180000);
     now += 60000; // confirmation du recto : hors caméra, ne compte pas
     t.start();
-    expect(t.remainingMs()).toBe(120000);
+    expect(t.remainingMs()).toBe(180000);
   });
 
   it('reset starts a fresh step', () => {
@@ -172,5 +172,20 @@ describe('createCaptureLoopTracker', () => {
     const t = make({ maxConsecutiveErrors: 2 });
     expect(t.recordNetworkError()).toBeNull();
     expect(t.recordNetworkError()).toBe(CaptureErrorCode.networkError);
+  });
+});
+
+describe('canSendNow (parité Flutter)', () => {
+  it('suit la cadence minimale entre deux envois', () => {
+    const { createCaptureLoopTracker } = require('../../src/core/captureLoopPolicy');
+    let clock = 1000;
+    const tr = createCaptureLoopTracker({ minFrameIntervalMs: 400 }, () => clock);
+    expect(tr.canSendNow).toBe(true);
+    tr.recordSend();
+    expect(tr.canSendNow).toBe(false);
+    clock += 399;
+    expect(tr.canSendNow).toBe(false);
+    clock += 1;
+    expect(tr.canSendNow).toBe(true);
   });
 });

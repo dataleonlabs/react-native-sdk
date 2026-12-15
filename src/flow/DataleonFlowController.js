@@ -2,7 +2,61 @@ import { DataleonStatus } from '../core/DataleonStatus';
 import { DataleonApiService, DataleonApiException } from '../services/DataleonApiService';
 import { DataleonFlowStep, DEFAULT_FLOW_STEPS } from './DataleonFlowStep';
 
+const CUSTOMER_ASSETS_BASE_URL = 'https://customer-assets.eu-west-1.dataleon.ai';
+
+// ISO3 → ISO2 : codes de langue renvoyés par le backend.
+const ISO3_LANG_TO_ISO2 = Object.freeze({
+  fra: 'fr', eng: 'en', ara: 'ar', deu: 'de',
+  ita: 'it', por: 'pt', spa: 'es', nld: 'nl',
+});
+
+// Pause après 100 % avant de quitter l'écran de chargement.
+const LOADING_READY_DELAY_MS = 900;
+
+/** Booléen éventuellement sérialisé en chaîne ('true' / 'false'), sinon null. */
+function parseBoolFlag(value) {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'true') return true;
+    if (normalized === 'false') return false;
+  }
+  return null;
+}
+
+function nonEmptyTrimmed(value) {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+}
+
 export class DataleonFlowController {
+  /** Code de langue du backend (ISO3 ou ISO2) → code ISO2 utilisé par l'interface. */
+  static normalizeLanguage(language) {
+    const normalized = String(language).toLowerCase();
+    return ISO3_LANG_TO_ISO2[normalized] ?? normalized;
+  }
+
+  /**
+   * Logo de branding : seuls http/https sont acceptés (http est converti en
+   * https). Un chemin relatif est résolu sur le bucket customer-assets. Tout
+   * autre schéma (javascript:, data:, file:…) est refusé : null.
+   */
+  static sanitizeLogoUrl(raw) {
+    if (typeof raw !== 'string') return null;
+    const clean = raw.trim();
+    if (!clean) return null;
+
+    const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(clean);
+    if (scheme) {
+      const name = scheme[1].toLowerCase();
+      if (name === 'https') return clean;
+      if (name === 'http') return clean.replace(/^http:/i, 'https:');
+      return null;
+    }
+    if (clean.startsWith('//')) return null;
+
+    return `${CUSTOMER_ASSETS_BASE_URL}/${clean.replace(/^\/+/, '')}`;
+  }
+
   constructor(params) {
     this._config = params.config;
     this._apiService = params.apiService ?? new DataleonApiService(params.config);
@@ -14,7 +68,7 @@ export class DataleonFlowController {
     this._progress = 0;
     this._requestConfig = undefined;
     this._workspace = undefined;
-    this._languageCode = 'fr';
+    this._languageCode = params.config?.initialLanguage || 'fr';
     this._documentType = undefined;
     this._documentCountry = undefined;
     this._selectedCustomDocument = undefined;
@@ -26,6 +80,15 @@ export class DataleonFlowController {
     this._uploadedFilesByDocument = new Map();
     this._configErrorMessage = undefined;
     this._contentsConfig = {};
+    this._contentsRaw = {};
+    this._completedDocumentSelectedOptions = {};
+    // Écran de chargement : branding public (/config/chart).
+    this._chartResolved = false;
+    this._brandingLogoUrl = null;
+    this._brandingAppName = null;
+    this._brandingPrincipalColor = null;
+    this._brandingHideDataleon = null;
+    this._loadingMessageKey = '';
     this._chainedDocIntroShown = false;
     this._hasCompletedChainedCustomDocuments = false;
     this._customFontFamily = null;
@@ -62,6 +125,78 @@ export class DataleonFlowController {
   get hasCompletedChainedCustomDocuments() { return this._hasCompletedChainedCustomDocuments; }
   get contentsConfig() { return this._contentsConfig; }
   get customFontFamily() { return this._customFontFamily; }
+
+  /**
+   * Familles de la police du client par graisse (light / normal / bold), selon
+   * les fichiers chargés. Vide sans police personnalisée.
+   */
+  get customFontFamilies() { return { ...(this._customFontFamilies ?? {}) }; }
+
+  /** Vrai une fois /config/chart résolu : spinner avant, barre de progression après. */
+  get isChartResolved() { return this._chartResolved; }
+
+  /** Logo de l'écran de chargement (http/https uniquement), ou null. */
+  get brandingLogoUrl() { return this._brandingLogoUrl; }
+
+  /** Nom de l'application, affiché à la place du logo s'il n'y en a pas. */
+  get brandingAppName() { return this._brandingAppName; }
+
+  /** `principalColor` brut du branding (null → gris neutre). */
+  get brandingPrincipalColor() { return this._brandingPrincipalColor; }
+
+  /** Clé du message de chargement (loadingScreen.<clé>), '' sinon. */
+  get loadingMessageKey() { return this._loadingMessageKey; }
+
+  /**
+   * Vrai une fois la configuration de la requête résolue et le workspace connu.
+   * `hideDataleonBranding` n'a de sens qu'à partir de là.
+   */
+  get isWorkspaceResolved() { return this._workspace != null; }
+
+  /**
+   * Marque blanche : masque toute mention de Dataleon (phrase d'intro et
+   * mention de l'écran de chargement). Lu dans `advancedDesignConfiguration`,
+   * puis à la racine de `dashboardConfiguration`, puis dans le branding public
+   * (/config/chart). 'true' / 'false' en chaîne sont acceptés.
+   */
+  get hideDataleonBranding() {
+    const candidates = [
+      this.advancedDesignConfiguration.hideDataleonBranding,
+      this.dashboardConfiguration.hideDataleonBranding,
+      this._brandingHideDataleon,
+    ];
+    for (const candidate of candidates) {
+      const parsed = parseBoolFlag(candidate);
+      if (parsed !== null) return parsed;
+    }
+    return false;
+  }
+
+  /**
+   * Champs d'identité ajoutés à chaque capture (POST .../capture) :
+   * request_id, account_id, workspace_id (réponse de /config) et mode (dérivé
+   * de `kycIndividualFormType`). Seules les valeurs présentes sont envoyées.
+   */
+  get captureRequestFields() {
+    const result = this.requestResult;
+    const fields = {};
+    if (typeof result.id === 'string' && result.id) fields.request_id = result.id;
+    if (typeof result.accountId === 'string' && result.accountId) fields.account_id = result.accountId;
+    if (typeof result.workspaceId === 'string' && result.workspaceId) fields.workspace_id = result.workspaceId;
+    const mode = DataleonFlowController.kycModeFromFormType(this.dashboardConfiguration.kycIndividualFormType);
+    if (mode) fields.mode = mode;
+    return fields;
+  }
+
+  /** `kycIndividualFormType` → mode de capture : upload → simple, image → advanced, video → full. */
+  static kycModeFromFormType(formType) {
+    switch (formType) {
+      case 'upload': return 'simple';
+      case 'image': return 'advanced';
+      case 'video': return 'full';
+      default: return 'advanced';
+    }
+  }
 
   get dashboardConfiguration() {
     return this._workspace?.dashboardConfiguration ?? {};
@@ -146,6 +281,27 @@ export class DataleonFlowController {
 
   updateProgress(value) {
     this._progress = Math.max(0, Math.min(100, value));
+
+    // Branding public pas encore résolu : spinner, pas de message.
+    if (!this._chartResolved) {
+      this._notify();
+      return;
+    }
+
+    // Progression → message de l'étape en cours (loadingScreen.<clé>).
+    const pct = this._progress;
+    let key;
+    if (pct < 60) key = 'content';
+    else if (pct < 88) key = 'request';
+    else if (pct < 100) key = 'theme';
+    else key = 'ready';
+    this._loadingMessageKey = key;
+
+    this._notify();
+  }
+
+  _setLoadingMessage(key) {
+    this._loadingMessageKey = key;
     this._notify();
   }
 
@@ -217,7 +373,18 @@ export class DataleonFlowController {
   }
 
   get visibleCustomDocuments() {
-    return this.customDocuments.filter((document) => !this.isChainedCustomDocument(document));
+    return this.customDocuments.filter(
+      (document) => !this.isChainedCustomDocument(document) &&
+        this.isCustomDocumentConditionMet(document),
+    );
+  }
+
+  /**
+   * Un document personnalisé est actif sauf si `conditionStatus` vaut
+   * explicitement false (absent ou true : comportement habituel).
+   */
+  isCustomDocumentConditionMet(document) {
+    return document?.conditionStatus !== false;
   }
 
   get currentDocumentKey() {
@@ -347,6 +514,47 @@ export class DataleonFlowController {
     });
   }
 
+  /**
+   * Retire de la tête de `queue` chaque document désactivé par
+   * `conditionStatus: false`. Un document sauté compte comme fait : sa clé
+   * rejoint les documents terminés (ce qui fait aussi avancer le compteur
+   * `__step__:N`) et ses propres enfants prennent sa place, pour que la chaîne
+   * continue au lieu de tomber sur l'écran de fin.
+   */
+  resolveChainedQueue(queue) {
+    const resolved = [...queue];
+
+    while (resolved.length > 0 && !this.isCustomDocumentConditionMet(resolved[0])) {
+      const skipped = resolved.shift();
+      const skippedKey = skipped?.key;
+      if (typeof skippedKey !== 'string' || skippedKey.length === 0) continue;
+
+      if (!this._completedDocumentKeys.includes(skippedKey)) {
+        this._completedDocumentKeys.push(skippedKey);
+      }
+
+      const excludedKeys = new Set([
+        ...this._completedDocumentKeys,
+        ...resolved.map((document) => document.key).filter((key) => typeof key === 'string'),
+      ]);
+
+      const discovered = this.getNextChainedDocuments(skippedKey, {
+        excludedKeys: [...excludedKeys],
+        completedFlowStep: this._completedDocumentKeys.length,
+        completedSelectedOptionId: this._completedDocumentSelectedOptions[skippedKey],
+      });
+
+      for (const document of discovered) {
+        const key = document.key;
+        if (typeof key !== 'string') continue;
+        if (resolved.some((item) => item.key === key)) continue;
+        resolved.push(document);
+      }
+    }
+
+    return resolved;
+  }
+
   hasChainedDocIntroContent() {
     const content = this.webviewConfig['intro_custom_document'];
     return typeof content === 'string' && content.trim().length > 0;
@@ -412,7 +620,6 @@ export class DataleonFlowController {
     if (!completedKey) return false;
 
     if (completedSelectedOptionId != null) {
-      this._completedDocumentSelectedOptions = this._completedDocumentSelectedOptions ?? {};
       this._completedDocumentSelectedOptions[completedKey] = completedSelectedOptionId;
     }
 
@@ -434,7 +641,7 @@ export class DataleonFlowController {
     const discoveredQueue = this.getNextChainedDocuments(completedKey, {
       excludedKeys: [...excludedKeys],
       completedFlowStep: effectiveFlowStep,
-      completedSelectedOptionId: completedSelectedOptionId ?? this._completedDocumentSelectedOptions?.[completedKey],
+      completedSelectedOptionId: completedSelectedOptionId ?? this._completedDocumentSelectedOptions[completedKey],
     });
 
     for (const document of discoveredQueue) {
@@ -446,8 +653,10 @@ export class DataleonFlowController {
       }
     }
 
-    if (remainingQueue.length > 0) {
-      this._pendingChainedDocuments = [...remainingQueue];
+    const resolvedQueue = this.resolveChainedQueue(remainingQueue);
+
+    if (resolvedQueue.length > 0) {
+      this._pendingChainedDocuments = [...resolvedQueue];
       this.beginChainedDocument(this._pendingChainedDocuments[0]);
       return true;
     }
@@ -494,89 +703,182 @@ export class DataleonFlowController {
 
   // --- Config fetch ---
 
+  /**
+   * URL d'une police du client : URL signée GET du bucket customer-assets,
+   * sinon l'URL publique customer-assets. Seul https est accepté.
+   */
+  async _customFontUrl(objectKey) {
+    try {
+      const signed = await this._apiService.generateSignedGetUrl({
+        objectName: objectKey,
+        bucket: this._config.customerAssetsBucket,
+      });
+      const url = signed?.signed_url ?? signed?.signedUrl ?? signed?.url;
+      if (typeof url === 'string' && url.startsWith('https://')) return url;
+    } catch {}
+    return `${CUSTOMER_ASSETS_BASE_URL}/${objectKey.replace(/^\/+/, '')}`;
+  }
+
+  /**
+   * Police personnalisée du workspace (advancedDesignConfiguration) : un
+   * fichier par plage de graisse (fine, normale, grasse), TTF de préférence.
+   * React Native ne choisit pas un fichier selon fontWeight : chaque graisse
+   * est enregistrée sous sa propre famille (cf. customFontFamilies), la
+   * normale sous `DataleonCustom` (customFontFamily).
+   */
   async _loadCustomFonts() {
     const adConfig = this.advancedDesignConfiguration;
     const enabled = adConfig.customFontEnabled;
     if (enabled !== true && enabled !== 'true' && enabled !== 1) return;
 
-    const normalKey = adConfig.fontNormalKey;
-    if (!normalKey || typeof normalKey !== 'string' || !normalKey.trim()) return;
-
     let Font = null;
     try { Font = require('expo-font'); } catch {}
     if (!Font?.loadAsync) return;
 
-    const ASSETS_BASE = 'https://customer-assets.eu-west-1.dataleon.ai';
-    const fontUrl = normalKey.trim().startsWith('http')
-      ? normalKey.trim()
-      : `${ASSETS_BASE}/${normalKey.trim()}`;
+    const variants = [
+      { weight: 'light', family: 'DataleonCustom-Light', key: adConfig.fontTinyKey },
+      { weight: 'normal', family: 'DataleonCustom', key: adConfig.fontNormalKey },
+      { weight: 'bold', family: 'DataleonCustom-Bold', key: adConfig.fontBoldKey },
+    ];
 
-    if (!fontUrl.startsWith(ASSETS_BASE)) return;
+    const families = {};
+    for (const variant of variants) {
+      const rawKey = typeof variant.key === 'string' ? variant.key.trim() : '';
+      if (!rawKey) continue;
+      // Clé absolue : seule l'origine customer-assets est acceptée.
+      if (/^[a-z][a-z0-9+.-]*:/i.test(rawKey) && !rawKey.startsWith(`${CUSTOMER_ASSETS_BASE_URL}/`)) continue;
+      const objectKey = rawKey.startsWith(`${CUSTOMER_ASSETS_BASE_URL}/`)
+        ? rawKey.substring(CUSTOMER_ASSETS_BASE_URL.length + 1)
+        : rawKey;
 
-    try {
-      await Font.loadAsync({ DataleonCustom: { uri: fontUrl } });
-      this._customFontFamily = 'DataleonCustom';
-    } catch {}
+      // TTF de préférence, format d'origine (.woff2…) en repli.
+      const ttfKey = objectKey.replace(/\.(woff2|woff|eot)$/i, '.ttf');
+      const candidates = ttfKey !== objectKey ? [ttfKey, objectKey] : [objectKey];
+      for (const candidate of candidates) {
+        try {
+          const uri = await this._customFontUrl(candidate);
+          await Font.loadAsync({ [variant.family]: { uri } });
+          families[variant.weight] = variant.family;
+          break;
+        } catch {}
+      }
+    }
+
+    this._customFontFamilies = families;
+    this._customFontFamily = families.normal ?? families.bold ?? families.light ?? null;
   }
 
+  /** Tranche des contenus pour la langue courante ; rappelable quand elle se précise. */
+  _resolveContentsForCurrentLanguage() {
+    const data = this._contentsRaw;
+    if (!data || typeof data !== 'object' || Object.keys(data).length === 0) return;
+    const langContent = data[this._languageCode] ??
+      data[this._languageCode.split('-')[0]] ??
+      data.fr;
+    if (langContent && typeof langContent === 'object') {
+      this._contentsConfig = langContent;
+    }
+  }
+
+  /**
+   * Branding public (/config/chart) : logo, couleur principale, nom de
+   * l'application, langue anticipée et marque blanche. Au mieux : en cas
+   * d'échec, l'écran de chargement passe quand même à la barre de progression.
+   */
+  async _fetchChartConfig() {
+    try {
+      const chart = await this._apiService.fetchChartConfig();
+
+      // Langue tout de suite : les messages de chargement sont traduits.
+      const language = chart.languageApp;
+      if (typeof language === 'string' && language.length > 0) {
+        this._languageCode = DataleonFlowController.normalizeLanguage(language);
+      }
+
+      this._brandingLogoUrl = DataleonFlowController.sanitizeLogoUrl(chart.logoURLApp);
+      this._brandingPrincipalColor = nonEmptyTrimmed(chart.principalColor);
+      this._brandingAppName = nonEmptyTrimmed(chart.applicationName);
+      this._brandingHideDataleon = parseBoolFlag(chart.hideDataleonBranding);
+    } catch {
+      // Au mieux : on continue sans branding.
+    } finally {
+      // Fin du spinner : la barre part de 0.
+      this._chartResolved = true;
+      this._progress = 0;
+      this._loadingMessageKey = '';
+      this._notify();
+    }
+  }
+
+  /**
+   * Séquence de chargement, puis l'écran d'accueil.
+   * Phase 1 (spinner) jusqu'à /config/chart ; phase 2 (barre) pour les appels
+   * de configuration : contenus → requête → thème → prêt.
+   */
   async fetchConfig() {
     this._loading = true;
     this._progress = 0;
-    if (this._config.initialLanguage) {
-      this._languageCode = this._config.initialLanguage;
-    }
+    this._chartResolved = false;
+    this._loadingMessageKey = '';
     this._notify();
 
+    await this._fetchChartConfig();
+
     try {
-      this.updateProgress(5);
+      // Contenus : premier message affiché dès le début de la barre.
+      this._setLoadingMessage('content');
+      this.updateProgress(15);
+      this._contentsRaw = await this._apiService.fetchContentsConfig();
+      this._resolveContentsForCurrentLanguage();
+      this.updateProgress(35);
+
+      // Requête (workspace + langue définitive).
+      this._setLoadingMessage('request');
+      this.updateProgress(60);
       const config = await this._apiService.fetchRequestConfig();
-      this.updateProgress(72);
       this._requestConfig = config;
 
-      if (config.error === true) {
+      if (config?.error === true) {
         this._configErrorMessage = config.message;
         this._loading = false;
         this.goToStep(DataleonFlowStep.alreadyProcessed);
         return;
       }
 
-      const workspaceString = config.result?.metadata?.workspace;
-      if (workspaceString && workspaceString.length > 0) {
+      const workspaceString = config?.result?.metadata?.workspace;
+      if (typeof workspaceString === 'string' && workspaceString.length > 0) {
         this._workspace = JSON.parse(workspaceString);
       }
 
-      const language = config.result?.metadata?.language ??
+      const language = config?.result?.metadata?.language ??
         this.dashboardConfiguration.languageApp;
-      if (language && language.length > 0) {
-        const iso3ToIso2 = {
-          fra: 'fr', eng: 'en', ara: 'ar', deu: 'de',
-          ita: 'it', por: 'pt', spa: 'es', nld: 'nl',
-        };
-        const normalized = language.toLowerCase();
-        this._languageCode = iso3ToIso2[normalized] ?? language;
+      if (typeof language === 'string' && language.length > 0) {
+        this._languageCode = DataleonFlowController.normalizeLanguage(language);
       }
+      // Tranche des contenus confirmée avec la langue définitive.
+      this._resolveContentsForCurrentLanguage();
 
+      // Thème : polices pendant que la barre va de 60 à 88.
+      this._setLoadingMessage('theme');
+      this.updateProgress(88);
       try {
-        const contentsData = await this._apiService.fetchContentsConfig();
-        const langContent = contentsData[this._languageCode] ??
-          contentsData[this._languageCode.split('-')[0]] ??
-          contentsData['fr'];
-        if (langContent && typeof langContent === 'object') {
-          this._contentsConfig = langContent;
-        }
+        await this._loadCustomFonts();
       } catch {}
+      this.updateProgress(90);
 
+      // Prêt.
+      this._setLoadingMessage('ready');
       this.updateProgress(100);
 
-      await this._loadCustomFonts();
-
-      await new Promise((resolve) => setTimeout(resolve, 2600));
+      // Le chargeur reste visible un instant à 100 %.
+      await new Promise((resolve) => setTimeout(resolve, LOADING_READY_DELAY_MS));
 
       this._loading = false;
       this.goToStep(DataleonFlowStep.welcome);
     } catch (e) {
       this._configErrorMessage = e?.message ?? 'An error occurred';
       this._loading = false;
+      // 403 / PROCESSED → déjà traité, autres erreurs → page d'erreur.
       if (e instanceof DataleonApiException && e.statusCode === 403) {
         this.goToStep(DataleonFlowStep.alreadyProcessed);
       } else {
@@ -750,6 +1052,15 @@ export class DataleonFlowController {
     this._uploadedFilesByDocument.clear();
     this._chainedDocIntroShown = false;
     this._hasCompletedChainedCustomDocuments = false;
+    this._chartResolved = false;
+    this._brandingLogoUrl = null;
+    this._brandingAppName = null;
+    this._brandingPrincipalColor = null;
+    this._brandingHideDataleon = null;
+    this._loadingMessageKey = '';
+    this._contentsRaw = {};
+    this._contentsConfig = {};
+    this._progress = 0;
     this._notify();
   }
 

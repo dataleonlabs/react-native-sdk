@@ -12,7 +12,8 @@
     ],
     "newArchEnabled": true,
     "plugins": [
-      "expo-asset"
+      "expo-asset",
+      "expo-font"
     ],
     "android": {
       "package": "com.anonymous.dataleonsdktest"

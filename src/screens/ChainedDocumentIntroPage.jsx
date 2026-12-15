@@ -6,10 +6,12 @@ import {
   ScrollView,
   StyleSheet,
   Linking,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { parseColor } from '../utils/color';
 import StepScaffold from '../widgets/StepScaffold';
+import { IconArrowRight } from '../components/Icons';
 
 // ---------------------------------------------------------------------------
 // Minimal inline Markdown renderer — handles paragraphs, headings, bold,
@@ -140,7 +142,7 @@ function MarkdownBlock({ block }) {
       );
 
     case 'image':
-      return null;
+      return <MarkdownImage url={block.url} />;
 
     case 'paragraph': {
       const tipMatch = block.text.trim().match(/^\*\*❔\s*(.+)\*\*$/);
@@ -164,6 +166,22 @@ function MarkdownBlock({ block }) {
     default:
       return null;
   }
+}
+
+// Image Markdown : centrée, hauteur max 112, masquée si le chargement échoue.
+function MarkdownImage({ url }) {
+  const [failed, setFailed] = React.useState(false);
+  if (failed || !/^https?:\/\//i.test(url)) return null;
+  return (
+    <View style={styles.imageWrap} testID="chained-intro-image">
+      <Image
+        source={{ uri: url }}
+        style={styles.image}
+        resizeMode="contain"
+        onError={() => setFailed(true)}
+      />
+    </View>
+  );
 }
 
 function SimpleMarkdown({ content }) {
@@ -191,7 +209,7 @@ const ChainedDocumentIntroPage = ({ controller }) => {
   const buttonColor = parseColor(dash.buttonColor, '#111827');
   const buttonTextColor = parseColor(dash.buttonTextColor, '#FFFFFF');
   const ff = controller.customFontFamily ? { fontFamily: controller.customFontFamily } : null;
-  const effectiveButtonColor = uniformColor ? buttonColor : buttonColor;
+  const effectiveButtonColor = uniformColor ? parseColor(dash.buttonColor, '#111827') : buttonColor;
 
   const wc = controller.webviewConfig ?? {};
   const rawContent = (typeof wc['intro_custom_document'] === 'string' ? wc['intro_custom_document'] : '') ;
@@ -199,8 +217,13 @@ const ChainedDocumentIntroPage = ({ controller }) => {
     ? wc['intro_custom_document_cta'].trim()
     : lang.startsWith('fr') ? 'Démarrer la vérification' : 'Start verification';
 
+  // Comme Flutter : quitter l'intro abandonne le flux du document chaîné.
   const handleBack = () => {
-    controller.previousStep();
+    if (typeof controller.exitChainedDocumentFlow === 'function') {
+      controller.exitChainedDocumentFlow();
+    } else {
+      controller.previousStep();
+    }
   };
 
   const cta = (
@@ -208,9 +231,10 @@ const ChainedDocumentIntroPage = ({ controller }) => {
       style={[styles.ctaButton, { backgroundColor: effectiveButtonColor }]}
       activeOpacity={0.85}
       onPress={() => controller.chainedDocumentIntroComplete?.()}
+      testID="chained-intro-cta"
     >
-      <Text style={[styles.ctaText, { color: buttonTextColor }, ff]}>{ctaLabel}</Text>
-      <Text style={[styles.ctaArrow, { color: buttonTextColor }, ff]}>{' →'}</Text>
+      <Text style={[styles.ctaText, { color: buttonTextColor }, ff]} numberOfLines={1}>{ctaLabel}</Text>
+      <View style={styles.ctaArrow}><IconArrowRight size={18} color={buttonTextColor} /></View>
     </TouchableOpacity>
   );
 
@@ -259,8 +283,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row', height: 54, borderRadius: 8,
     alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16,
   },
-  ctaText: { fontSize: 15, fontWeight: '600' },
-  ctaArrow: { fontSize: 15, fontWeight: '600' },
+  ctaText: { fontSize: 15, fontWeight: '600', flexShrink: 1 },
+  ctaArrow: { marginLeft: 6 },
+  imageWrap: { alignItems: 'center', marginVertical: 8 },
+  image: { height: 112, width: '100%' },
 });
 
 export default ChainedDocumentIntroPage;

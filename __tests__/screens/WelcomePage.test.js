@@ -151,3 +151,49 @@ describe('WelcomePage', () => {
     act(() => { tree.unmount(); });
   });
 });
+
+describe('WelcomePage — textes personnalisés et marque blanche', () => {
+  const allText = (tree) => tree.root.findAll((n) => n.type === 'Text')
+    .map((n) => [].concat(n.props.children).filter((c) => typeof c === 'string').join(''))
+    .join(' | ');
+
+  function renderWelcome(overrides) {
+    let tree;
+    act(() => { tree = renderer.create(<WelcomePage controller={makeMockController(overrides)} />); });
+    return tree;
+  }
+
+  it('shows the custom intro_preambule, intro_title and intro_terms', () => {
+    const tree = renderWelcome({
+      webviewConfig: {
+        intro_preambule: ' Bienvenue chez Acme ',
+        intro_title: 'Vérifions votre identité',
+        intro_terms: 'Conditions Acme',
+      },
+    });
+    const text = allText(tree);
+    expect(text).toContain('Bienvenue chez Acme');
+    expect(text).toContain('Vérifions votre identité');
+    expect(text).toContain('Conditions Acme');
+    expect(text).not.toContain('2 minutes');
+    act(() => { tree.unmount(); });
+  });
+
+  it('drops the default preambule in white-label mode', () => {
+    const tree = renderWelcome({ hideDataleonBranding: true, dashboardConfiguration: { applicationName: 'Dataleon' } });
+    expect(allText(tree)).not.toContain('2 minutes');
+    act(() => { tree.unmount(); });
+  });
+
+  it('keeps a custom preambule in white-label mode', () => {
+    const tree = renderWelcome({ hideDataleonBranding: true, webviewConfig: { intro_preambule: 'Acme' } });
+    expect(allText(tree)).toContain('Acme');
+    act(() => { tree.unmount(); });
+  });
+
+  it('shows the default preambule otherwise', () => {
+    const tree = renderWelcome({});
+    expect(allText(tree)).toContain('2 minutes');
+    act(() => { tree.unmount(); });
+  });
+});

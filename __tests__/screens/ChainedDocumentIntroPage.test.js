@@ -165,13 +165,26 @@ describe('ChainedDocumentIntroPage', () => {
     act(() => { tree.unmount(); });
   });
 
-  it('calls previousStep on back button press', () => {
+  it('exits the chained flow on back button press (Flutter parity)', () => {
     const ctrl = makeCtrl({ intro_custom_document: 'Content' });
     let tree;
     act(() => { tree = renderer.create(<ChainedDocumentIntroPage controller={ctrl} />); });
     const buttons = tree.root.findAllByType('TouchableOpacity');
     act(() => { buttons[0].props.onPress(); });
-    expect(ctrl.previousStep).toHaveBeenCalled();
+    expect(ctrl.exitChainedDocumentFlow).toHaveBeenCalled();
+    expect(ctrl.previousStep).not.toHaveBeenCalled();
+    act(() => { tree.unmount(); });
+  });
+
+  it('renders markdown images (https) and hides them on error', () => {
+    const ctrl = makeCtrl({ intro_custom_document: '![doc](https://cdn.example.com/a.png)\n\n![bad](javascript:alert(1))' });
+    let tree;
+    act(() => { tree = renderer.create(<ChainedDocumentIntroPage controller={ctrl} />); });
+    const imgs = tree.root.findAllByType('Image');
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0].props.source.uri).toBe('https://cdn.example.com/a.png');
+    act(() => { imgs[0].props.onError(); });
+    expect(tree.root.findAllByType('Image')).toHaveLength(0);
     act(() => { tree.unmount(); });
   });
 

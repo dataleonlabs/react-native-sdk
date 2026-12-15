@@ -57,8 +57,8 @@ class ErrorBoundary extends React.Component {
 // ---- Client config — token must come from your backend ----
 const config = new DataleonConfig({
   sessionId: 'YOUR_SESSION_ID',
-  token: 'YOUR_JWT_TOKEN',
-  accountTenant: 'YOUR_ACCOUNT_TENANT',
+  token: 'YOUR_SESSION_TOKEN',
+  //accountTenant: 'YOUR_ACCOUNT_TENANT', // Optional, only if your account has tenants
 });
 
 function AppContent() {

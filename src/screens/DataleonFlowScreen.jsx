@@ -16,6 +16,8 @@ import ChainedDocumentIntroPage from './ChainedDocumentIntroPage';
 import OutroPage from './OutroPage';
 import ErrorPage from './ErrorPage';
 import AlreadyProcessedPage from './AlreadyProcessedPage';
+import StepScaffold from '../widgets/StepScaffold';
+import PrimaryButton from '../widgets/PrimaryButton';
 import { resolveCamera } from '../core/CameraResolver';
 
 const DataleonFlowScreen = ({
@@ -120,6 +122,17 @@ const DataleonFlowScreen = ({
     );
   }
 
+  const chainedKey = String(ctrl.activeChainedDocument?.key ?? '');
+
+  const defaultStep = (title, description, cta, onPress) => (
+    <StepScaffold
+      controller={ctrl}
+      title={title}
+      description={description}
+      bottom={<PrimaryButton label={cta} onPress={onPress} />}
+    />
+  );
+
   const renderStep = () => {
     switch (step) {
       case DataleonFlowStep.loading:
@@ -137,17 +150,29 @@ const DataleonFlowScreen = ({
       case DataleonFlowStep.documentCountry:
         return <DocumentCountryPage controller={ctrl} />;
       case DataleonFlowStep.document:
-        return <CameraCapturePage controller={ctrl} CameraComponent={CameraComponent} />;
+        // Clé document + pays : nouvel état de capture (phases, compteurs,
+        // session) à chaque document de la chaîne.
+        return (
+          <CameraCapturePage
+            key={`${ctrl.currentDocumentKey ?? 'document'}:${ctrl.documentCountry ?? ''}`}
+            controller={ctrl}
+            CameraComponent={CameraComponent}
+          />
+        );
       case DataleonFlowStep.chainedDocumentIntro:
-        return <ChainedDocumentIntroPage controller={ctrl} />;
+        return <ChainedDocumentIntroPage key={chainedKey} controller={ctrl} />;
       case DataleonFlowStep.chainedCustomDocument:
-        return <ChainedCustomDocumentPage controller={ctrl} />;
+        // Clé du document actif : l'état est recréé quand il change, pour
+        // reproposer les options avant l'envoi ou la caméra.
+        return <ChainedCustomDocumentPage key={chainedKey} controller={ctrl} />;
       case DataleonFlowStep.success:
         return <OutroPage controller={ctrl} />;
-      // Fallback steps
       case DataleonFlowStep.selfie:
+        return defaultStep('Selfie', 'Take a selfie for verification.', 'Continue', () => ctrl.nextStep());
       case DataleonFlowStep.review:
+        return defaultStep('Review', 'Review before submitting.', 'Submit', () => ctrl.nextStep());
       case DataleonFlowStep.submitting:
+        return defaultStep('Submitting', 'Sending data to the server.', 'Complete', () => ctrl.completeSession());
       default:
         return <LoadingPage controller={ctrl} />;
     }

@@ -7,11 +7,13 @@ import {
   StyleSheet,
   Dimensions,
   ActivityIndicator,
+  Animated,
+  Easing,
 } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DataleonFlowStep } from '../flow/DataleonFlowStep';
-import { t, customDocLabel } from '../i18n/localizations';
+import { t } from '../i18n/localizations';
 import { parseColor } from '../utils/color';
 import {
   CaptureErrorCode,
@@ -21,9 +23,27 @@ import {
   createCaptureLoopTracker,
 } from '../core/captureLoopPolicy';
 import {
-  IconIdCard, IconPassport, IconDriverLicense, IconFace, IconClose, IconWarning,
+  IconFace, IconClose, IconWarning,
   IconSun, IconEye, IconFileText, IconHand, IconGrid, IconCheck,
 } from '../components/Icons';
+
+// Image acceptée : contour vert pendant ce délai, puis confirmation.
+const ACCEPT_GREEN_DELAY_MS = 1500;
+const CONFIRM_SUCCESS_DELAY_MS = 800;
+// Validations réussies : état vert visible avant l'étape suivante.
+// Durées des transitions (webview : AnimatedContent 0.45 / 0.55 s).
+const CONFIRM_ENTER_MS = 450;
+const CONFIRM_EXIT_MS = 550;
+const CONFIRM_SLIDE_PX = 120;
+const CAMERA_FADE_MS = 350;
+const CAMERA_READY_FALLBACK_MS = 1500;
+const TAKE_PICTURE_TIMEOUT_MS = 8000;
+
+/** Journal de diagnostic (dev uniquement), visible dans le terminal Metro. */
+const devLog = (...args) => {
+  if (typeof __DEV__ !== 'undefined' && __DEV__) console.log('[Dataleon]', ...args);
+};
+
 
 // ---------------------------------------------------------------------------
 // Types
@@ -64,6 +84,29 @@ function docNameForPhase(phase) {
 // `validations` : noms des contrôles renvoyés par l'API (`validations[].name`)
 // qui font échouer l'étape ; `errorMessages` : message dédié par contrôle, le
 // `errorMessage` générique servant de repli. Même contrat que la webview.
+/** Erreur dont le message, déjà traduit, peut être montré à l'utilisateur. */
+class UserFacingError extends Error {}
+
+/**
+ * Message du premier check refusé (`validate === false`) de la réponse
+ * other-documents, comme la webview : traduction connue
+ * (`otherDocumentChecks.<name>`), sinon message de l'API (déjà localisé via
+ * `language`), sinon message générique. null si tout est valide.
+ */
+export function otherDocumentsCheckMessage(response, lang) {
+  let failed = null;
+  for (const source of [response?.checks, response?.validations]) {
+    if (!Array.isArray(source)) continue;
+    failed = source.find((entry) => entry?.validate === false) ?? null;
+    if (failed) break;
+  }
+  if (!failed) return null;
+  const name = typeof failed.name === 'string' ? failed.name.trim() : '';
+  const apiMessage = typeof failed.message === 'string' ? failed.message.trim() : '';
+  const fallback = apiMessage || t(lang, 'otherDocumentChecks.default');
+  return name ? t(lang, `otherDocumentChecks.${name}`, fallback) : fallback;
+}
+
 export function getValidationDefs(phase, hasBackPhase, lang) {
   const tr = (key) => t(lang, key);
 
@@ -159,6 +202,96 @@ export function getValidationFailure(r, def) {
   return null;
 }
 
+/** `isCardDocument` du document personnalisé (booléen, 1, 'true', 'yes', 'on'). */
+export function isCardDocument(customDoc) {
+  const raw = customDoc?.isCardDocument;
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'number') return raw === 1;
+  if (typeof raw === 'string') return ['true', '1', 'yes', 'on'].includes(raw.trim().toLowerCase());
+  return false;
+}
+
+/**
+ * Nom du document affiché pendant la capture : libellé de l'option chaînée,
+ * traduction `documentListType.<labelKey|key>`, puis displayNameFR / EN, name
+ * et key (de properties_validators en priorité), sinon le nom standard.
+ */
+export function captureDocName(ctrl, tr, lang) {
+  const docType = ctrl.documentType ?? 'id';
+  const custom = ctrl.selectedCustomDocument;
+  const chainedOptionLabel = ctrl.selectedChainedDocumentOption?.label;
+  if (typeof chainedOptionLabel === 'string' && chainedOptionLabel.trim()) {
+    return chainedOptionLabel.trim();
+  }
+
+  if (custom) {
+    const customDocKey = (typeof custom.key === 'string' && custom.key) || docType;
+    const translationKey = `documentListType.${custom.labelKey || customDocKey}`;
+    const translated = tr(translationKey);
+    if (translated !== translationKey) return translated;
+
+    const validators = ctrl.requestConfig?.properties_validators;
+    const meta = Array.isArray(validators)
+      ? validators.find((item) => item && typeof item === 'object' && item.key === customDocKey)
+      : undefined;
+    const source = meta ?? custom;
+    const pick = (value) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+
+    if (lang === 'fr' && pick(source.displayNameFR)) return pick(source.displayNameFR);
+    if (lang === 'en' && pick(source.displayNameEN)) return pick(source.displayNameEN);
+    if (pick(source.name)) return pick(source.name);
+    if (typeof source.key === 'string' && source.key) return source.key;
+    return customDocKey;
+  }
+
+  const fallback = t(lang, `documentTypeStep.documents.${docType}`, docType);
+  return t(lang, `cameraCapture.docName_${docType}`, fallback);
+}
+
+/**
+ * Feuille d'erreur blanche qui monte du bas et recouvre l'écran, comme la
+ * webview : icône dans un rond rouge pâle, texte sombre, bouton aux couleurs
+ * du workspace.
+ */
+const ErrorSheet = ({ message, buttonLabel, onPress, btnColor, btnTextColor, ff, bottomInset, testID }) => {
+  const offset = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    offset.setValue(1);
+    Animated.timing(offset, {
+      toValue: 0,
+      duration: 350,
+      easing: Easing?.out ? Easing.out(Easing.cubic) : undefined,
+      useNativeDriver: true,
+    }).start();
+  }, [message, offset]);
+  const translateY = offset.interpolate({ inputRange: [0, 1], outputRange: [0, 400] });
+
+  return (
+    <View style={styles.captureErrorBackdrop}>
+      <Animated.View
+        style={[
+          styles.captureErrorSheet,
+          { paddingBottom: 32 + bottomInset, transform: [{ translateY }] },
+        ]}
+      >
+        <View style={styles.sheetHandle} />
+        <View style={styles.captureErrorIconWrap}>
+          <IconWarning size={24} color="#EF4444" />
+        </View>
+        <Text style={[styles.captureErrorText, ff]}>{message}</Text>
+        <TouchableOpacity
+          style={[styles.sheetButton, { backgroundColor: btnColor }]}
+          onPress={onPress}
+          activeOpacity={0.8}
+          testID={testID}
+        >
+          <Text style={[styles.sheetButtonText, { color: btnTextColor }, ff]}>{buttonLabel}</Text>
+        </TouchableOpacity>
+      </Animated.View>
+    </View>
+  );
+};
+
 function parseRequestApiForm(ctrl) {
   const raw = ctrl.requestResult.requestAPI;
   if (typeof raw !== 'string' || raw.length === 0) return {};
@@ -239,6 +372,84 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
   const [pendingConfirm, setPendingConfirm] = useState(false);
   const [capturedUri, setCapturedUri] = useState(null);
   const [cameraReady, setCameraReady] = useState(false);
+  // Incrémenté seulement pour relancer une caméra bloquée (prise de vue sans
+  // réponse) : nouvelle instance native, onCameraReady se redéclenche.
+  const [cameraKey, setCameraKey] = useState(0);
+  // Vrai dès qu'une caméra a été prête une fois (filet de sécurité ci-dessous
+  // réservé aux remontages).
+  const cameraWasReadyRef = useRef(false);
+  useEffect(() => { if (cameraReady) cameraWasReadyRef.current = true; }, [cameraReady]);
+  // La caméra est démontée pendant la confirmation puis remontée (nouvelle
+  // instance) à l'étape suivante ou après « Reprendre ». Elle doit redevenir
+  // prête (onCameraReady) avant toute prise de vue : sinon takePictureAsync sur
+  // une caméra pas encore initialisée reste bloqué, la boucle n'envoie plus rien
+  // et l'écran reste sur « Analyse en cours ».
+  // La caméra est démontée pendant la confirmation : à son retour elle doit
+  // de nouveau signaler qu'elle est prête. (Pas de remontage forcé : une
+  // seconde instance juste après la première bloquait les prises de vue.)
+  useEffect(() => {
+    if (pendingConfirm) setCameraReady(false);
+  }, [pendingConfirm]);
+  useEffect(() => {
+    setCameraReady(false);
+  }, [phaseIndex]);
+
+  // Filet de sécurité : certains appareils Android ne renvoient pas
+  // onCameraReady au remontage de la caméra ; sans lui la boucle n'enverrait
+  // jamais d'image. Après 1,5 s on considère la caméra prête (la prise de vue
+  // reste protégée par son délai de 10 s).
+  useEffect(() => {
+    // Uniquement aux remontages (retour de confirmation, « Reprendre ») : au
+    // premier affichage onCameraReady arrive normalement.
+    if (pendingConfirm || cameraReady || !cameraWasReadyRef.current) return undefined;
+    const t = setTimeout(() => {
+      if (cameraRef.current) setCameraReady(true);
+    }, CAMERA_READY_FALLBACK_MS);
+    return () => clearTimeout(t);
+  }, [pendingConfirm, cameraReady, cameraKey]);
+
+  // ---- Transitions entre étapes (mêmes valeurs que la webview) ----
+  // Confirmation : entre depuis le haut (120 px, 0,45 s, ease-out) ; sort
+  // vers le bas en rétrécissant (0,55 s, ease-in) avant l'étape suivante ou
+  // la reprise. Caméra : fondu depuis le noir à chaque étape.
+  const confirmEnter = useRef(new Animated.Value(0)).current;
+  const confirmExit = useRef(new Animated.Value(0)).current;
+  const cameraFade = useRef(new Animated.Value(1)).current;
+  const confirmClosingRef = useRef(false);
+
+  useEffect(() => {
+    if (!pendingConfirm) return;
+    confirmClosingRef.current = false;
+    confirmExit.setValue(0);
+    confirmEnter.setValue(0);
+    Animated.timing(confirmEnter, {
+      toValue: 1,
+      duration: CONFIRM_ENTER_MS,
+      easing: Easing?.out ? Easing.out(Easing.cubic) : undefined,
+      useNativeDriver: true,
+    }).start();
+  }, [pendingConfirm, confirmEnter, confirmExit]);
+
+  useEffect(() => {
+    if (pendingConfirm) return;
+    cameraFade.setValue(1);
+    Animated.timing(cameraFade, {
+      toValue: 0,
+      duration: CAMERA_FADE_MS,
+      easing: Easing?.out ? Easing.out(Easing.cubic) : undefined,
+      useNativeDriver: true,
+    }).start();
+  }, [pendingConfirm, phaseIndex, cameraFade]);
+
+  const playConfirmExit = useCallback(() => new Promise((resolve) => {
+    confirmClosingRef.current = true;
+    Animated.timing(confirmExit, {
+      toValue: 1,
+      duration: CONFIRM_EXIT_MS,
+      easing: Easing?.in ? Easing.in(Easing.cubic) : undefined,
+      useNativeDriver: true,
+    }).start(() => resolve());
+  }), [confirmExit]);
 
   const [apiStatus, setApiStatus] = useState(null);
   const [apiMessage, setApiMessage] = useState(null);
@@ -248,10 +459,15 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
   const [confirmPercent, setConfirmPercent] = useState(null);
   const [confirmStatus, setConfirmStatus] = useState(null);
   const [confirmError, setConfirmError] = useState(null);
+  // Mesures de la page de confirmation : la feuille d'erreur doit monter
+  // jusqu'au-dessus du libellé + barre de progression pour les recouvrir.
 
   // Capture arrêtée sans succès (limite atteinte, étape fermée par le serveur,
   // erreurs répétées) : message affiché avec « Réessayer ».
   const [captureError, setCaptureError] = useState(null);
+  // Capture arrêtée (délai écoulé, trop de tentatives) : message en haut,
+  // plus aucun appel captures. Quitter la caméra puis la rouvrir repart à zéro.
+  const [captureStopped, setCaptureStopped] = useState(false);
 
   const loopRef = useRef(true);
   const sendingRef = useRef(false);
@@ -288,24 +504,11 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
   const btnTextColor = parseColor(dash.buttonTextColor, '#FFFFFF');
   const ff = ctrl.customFontFamily ? { fontFamily: ctrl.customFontFamily } : null;
 
-  const docName = (() => {
-    const chainedOptionLabel = ctrl.selectedChainedDocumentOption?.label;
-    if (typeof chainedOptionLabel === 'string' && chainedOptionLabel.length > 0) {
-      return chainedOptionLabel;
-    }
-    const custom = ctrl.selectedCustomDocument;
-    if (custom) return customDocLabel(lang, custom);
-    const docType = ctrl.documentType ?? 'id';
-    return tr(`cameraCapture.docName_${docType}`) || tr(`documentTypeStep.documents.${docType}`) || docType;
-  })();
-
-  const docTypeIcon = (() => {
-    if (isFace) return <IconFace size={20} color="#FFF" />;
-    const dt = ctrl.documentType ?? 'id';
-    if (dt === 'passport') return <IconPassport size={20} color="#FFF" />;
-    if (dt === 'permis') return <IconDriverLicense size={20} color="#FFF" />;
-    return <IconIdCard size={20} color="#FFF" />;
-  })();
+  const docName = captureDocName(ctrl, tr, lang);
+  const cardDocument = isCardDocument(ctrl.selectedCustomDocument);
+  // Détection de carte côté serveur : documents personnalisés marqués
+  // `isCardDocument` uniquement.
+  const enabledDocumentCapture = ctrl.selectedCustomDocument != null && cardDocument;
 
   const phaseLabel = (() => {
     switch (phase) {
@@ -324,14 +527,24 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
 
   const { width: screenW, height: screenH } = Dimensions.get('screen');
 
-  // Guide overlay dimensions
-  const guideW = isFace ? screenW * 0.68 : screenW * 0.88;
-  const guideH = isFace ? screenH * 0.52 : screenH * 0.26;
+  // Guide : capsule pour le selfie, rectangle arrondi pour le document.
+  let guideW;
+  let guideH;
+  let guideY;
+  if (isFace) {
+    const isLandscape = screenW > screenH;
+    guideW = isLandscape ? screenH * 0.48 : screenW * 0.65;
+    guideH = isLandscape ? screenH * 0.65 : screenH * 0.52;
+    guideY = (screenH - guideH) / 2 + screenH * 0.04;
+  } else {
+    guideW = screenW * 0.85;
+    guideH = screenH * 0.28;
+    guideY = (screenH - guideH) / 2;
+  }
   const guideX = (screenW - guideW) / 2;
-  const guideY = (screenH - guideH) / 2;
-  const guideBorderRadius = isFace ? guideW / 2 : 20;
-  const headerTop = Math.max(insets.top, 8) + 8;
-  const titleTop = headerTop + 52;
+  const guideBorderRadius = isFace ? Math.min(guideW, guideH) / 2 : 16;
+  const headerTop = insets.top + 8;
+  const titleTop = insets.top + 50;
 
   // Cleanup on unmount
   useEffect(() => {
@@ -342,33 +555,42 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
 
   // ---- capture loop ----
 
-  /** Arrêt sans succès : message + « Réessayer », et onResult reçoit DataleonStatus.error. */
+  /**
+   * Arrêt de la capture, comme la webview : on ne quitte jamais le SDK (pas
+   * d'onResult) et on ne relance pas la caméra.
+   *  - délai écoulé / trop de tentatives : message en haut (comme les conseils
+   *    de cadrage) et plus aucun appel captures. Fermer la caméra puis la
+   *    rouvrir repart à zéro ;
+   *  - erreur API / réseau : feuille d'erreur + « Réessayer ».
+   */
   const failCapture = useCallback((code, apiMessageText) => {
     loopRef.current = false;
     loopGenRef.current += 1;
-    let message;
-    if (code === CaptureErrorCode.tooManyAttempts && apiMessageText) {
-      message = apiMessageText.replace(/<\/?k>/g, '');
-    } else if (code === CaptureErrorCode.timeout) {
+    let message = null;
+    if (code === CaptureErrorCode.timeout) {
       // Message propre à l'étape (recto, verso, passeport, selfie).
       let step = 'Front';
       if (phase === 'back') step = 'Back';
       else if (phase === 'face') step = 'Face';
       else if (ctrl.documentType === 'passport') step = 'Passport';
       message = tr(`cameraCapture.captureTimeout${step}`);
-    } else {
-      message = tr('cameraCapture.captureFailed');
+    } else if (code === CaptureErrorCode.tooManyAttempts || code === CaptureErrorCode.maxAttempts) {
+      message = apiMessageText || tr('cameraCapture.captureFailed');
     }
-    setCaptureError(message);
+    if (message) {
+      setCaptureStopped(true);
+      setApiStatus('ko');
+      setApiMessage(message);
+      return;
+    }
+    setCaptureError(tr('cameraCapture.captureFailed'));
     setApiStatus(null);
-    if (typeof ctrl.reportCaptureError === 'function') ctrl.reportCaptureError(code);
-    else ctrl.setError?.(code);
   }, [ctrl, tr, phase]);
   const failCaptureRef = useRef(failCapture);
   failCaptureRef.current = failCapture;
 
   const captureAndSend = useCallback(async () => {
-    if (sendingRef.current || !loopRef.current || pendingConfirm || greenOk || captureError) return;
+    if (sendingRef.current || !loopRef.current || pendingConfirm || greenOk || captureError || captureStopped) return;
     if (!cameraRef.current || !cameraReady) return;
     const tracker = trackerRef.current;
     if (tracker.delayBeforeNextSend() > 0) return;
@@ -386,28 +608,46 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
       : (cam.takePictureAsync ?? cam.takePhoto)
         ? () => (cam.takePictureAsync ?? cam.takePhoto).call(cam, {
           quality: 0.9,
+          base64: true,
           skipProcessing: false,
           shutterSound: false,
-          mirror: isFace,
         })
         : null;
-    if (!takeFn) return;
+    if (!takeFn) { devLog(`frame ${phase}: camera has no take method`); return; }
 
     sendingRef.current = true;
     tracker.recordSend();
     const generation = loopGenRef.current;
     const stale = () => !loopRef.current || generation !== loopGenRef.current;
     try {
-      const photo = await takeFn();
+      // Garde-fou : une prise de vue qui ne répond pas (caméra pas
+      // initialisée) bloque aussi toutes les suivantes sur Android. Au-delà de
+      // TAKE_PICTURE_TIMEOUT_MS on relance la caméra (nouvelle instance) au
+      // lieu d'empiler des prises de vue qui n'aboutiront jamais.
+      const TIMED_OUT = Symbol('timeout');
+      const photo = await Promise.race([
+        takeFn(),
+        new Promise((resolve) => setTimeout(() => resolve(TIMED_OUT), TAKE_PICTURE_TIMEOUT_MS)),
+      ]);
+      if (typeof __DEV__ !== 'undefined' && __DEV__) {
+        console.log(`[Dataleon] frame ${phase}: ${photo === TIMED_OUT ? 'take timeout' : photo?.uri ? 'taken' : 'empty'}`);
+      }
+      if (photo === TIMED_OUT) {
+        if (!stale()) {
+          console.warn('[Dataleon] takePicture timed out, restarting camera');
+          setCameraReady(false);
+          setCameraKey((k) => k + 1);
+        }
+        return;
+      }
       if (!photo || !photo.uri) return;
 
-      const photoUri = photo.uri;
       // Use actual photo dimensions — expo-camera returns them in width/height
       let pw = photo.width || photo.pictureSize?.width || 0;
       let ph = photo.height || photo.pictureSize?.height || 0;
 
       // If we couldn't get photo dimensions, skip this frame
-      if (!pw || !ph) return;
+      if (!pw || !ph) { devLog(`frame ${phase}: photo without dimensions, skipped`); return; }
 
       // On Android the camera sensor captures in landscape, but the preview
       // is rotated to portrait. If the photo is landscape (w > h) while the
@@ -449,10 +689,12 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
       const overlayY = Math.round(cropY + (guideY / screenH) * visibleH);
 
       const payload = {
-        imageUri: photoUri,
+        // Comme Flutter : image en base64 dans le corps JSON (champ `image`).
+        image: photo.base64,
         step: phase,
         document_type: ctrl.documentType ?? 'id',
         document_country: (ctrl.documentCountry ?? '').toUpperCase(),
+        enabled_document_capture: enabledDocumentCapture,
         language: ctrl.languageCode,
         session_id: sessionId.current,
         screen_w: Math.round(pw),
@@ -461,9 +703,14 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
         overlay_y: overlayY,
         overlay_w: overlayW,
         overlay_h: overlayH,
+        // request_id / account_id / workspace_id / mode : centralisés dans le
+        // contrôleur, ajoutés à chaque capture (recto, verso, selfie).
+        ...(ctrl.captureRequestFields ?? {}),
       };
 
+      devLog(`frame ${phase}: sending to captures`);
       const data = await ctrl.apiService.sendCaptureFrame(payload);
+      devLog(`frame ${phase}: response`, data?.status);
       if (stale()) return;
       const outcome = classifyCaptureResponse(data);
       const stop = tracker.recordOutcome(outcome);
@@ -478,7 +725,7 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
         setTimeout(() => {
           setGreenOk(false);
           setPendingConfirm(true);
-        }, 2000);
+        }, ACCEPT_GREEN_DELAY_MS);
         return;
       }
       if (stop) {
@@ -501,25 +748,47 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
     } finally {
       sendingRef.current = false;
     }
-  }, [phase, isFace, pendingConfirm, greenOk, captureError, ctrl, tr, screenW, screenH,
-    cameraReady, failCapture, guideW, guideH, guideX, guideY]);
+  }, [phase, isFace, pendingConfirm, greenOk, captureError, captureStopped, ctrl, tr, screenW, screenH,
+    cameraReady, failCapture, guideW, guideH, guideX, guideY, enabledDocumentCapture]);
 
-  // Run loop – one frame at a time, at least captureFrameIntervalMs apart.
+  // Toujours la dernière version (état courant) pour la boucle ci-dessous.
+  const captureAndSendRef = useRef(captureAndSend);
+  captureAndSendRef.current = captureAndSend;
+  const cameraReadyRef = useRef(cameraReady);
+  cameraReadyRef.current = cameraReady;
+
+  // Boucle d'envoi : une image à la fois, la suivante dès la réponse. Elle ne
+  // dépend que des états qui l'arrêtent (confirmation, erreur, arrêt) : les
+  // autres rendus (message, mise en page…) ne la recréent plus, et une
+  // exception ne peut plus l'interrompre.
   useEffect(() => {
-    if (pendingConfirm || greenOk || captureError) return;
+    if (pendingConfirm || greenOk || captureError || captureStopped) return undefined;
     loopRef.current = true;
     let cancelled = false;
     let timer = null;
+    let lastSendAt = Date.now();
+    let lastWatchdogAt = 0;
 
     const tick = async () => {
-      if (cancelled || !loopRef.current) return;
-      if (!sendingRef.current && cameraReady && cameraRef.current) {
-        await captureAndSend();
+      if (cancelled) return;
+      const ready = cameraReadyRef.current && !!cameraRef.current;
+      if (loopRef.current && !sendingRef.current && ready) {
+        lastSendAt = Date.now();
+        try {
+          await captureAndSendRef.current();
+        } catch (e) {
+          devLog('capture loop error:', e?.message ?? e);
+        }
+      } else if (Date.now() - lastSendAt > 5000 && Date.now() - lastWatchdogAt > 5000) {
+        // Diagnostic : rien n'est parti depuis 5 s, on dit pourquoi.
+        lastWatchdogAt = Date.now();
+        devLog(`waiting: loop=${loopRef.current} sending=${sendingRef.current} `
+          + `cameraReady=${cameraReadyRef.current} cameraRef=${!!cameraRef.current}`);
       }
-      if (!cancelled && loopRef.current) {
-        const wait = trackerRef.current.delayBeforeNextSend();
-        timer = setTimeout(tick, wait > 0 ? wait : (cameraReady ? 0 : 100));
-      }
+      if (cancelled) return;
+      const wait = trackerRef.current.delayBeforeNextSend();
+      const idle = !loopRef.current || sendingRef.current || !cameraReadyRef.current;
+      timer = setTimeout(tick, wait > 0 ? wait : (idle ? 100 : 0));
     };
     timer = setTimeout(tick, 200);
 
@@ -528,7 +797,7 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
       loopRef.current = false;
       clearTimeout(timer);
     };
-  }, [captureAndSend, pendingConfirm, greenOk, phaseIndex, cameraReady, captureError]);
+  }, [pendingConfirm, greenOk, phaseIndex, captureError, captureStopped]);
 
   // Nouvelle étape (recto → verso → selfie) : compteurs remis à zéro. Déclaré
   // AVANT l'effet du délai, pour que le décompte de l'étape reparte de zéro.
@@ -536,19 +805,19 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
     trackerRef.current.reset();
   }, [phaseIndex]);
 
-  // Délai de l'étape caméra (captureTimeoutMs, 2 min par défaut) : décompte
+  // Délai de l'étape caméra (captureTimeoutMs, 3 min par défaut) : décompte
   // lancé quand la caméra est prête, suspendu hors capture (validation,
   // confirmation, erreur). Il repart de zéro à chaque étape, « Réessayer » et
   // « Reprendre » (reset du tracker). À échéance : plus aucun envoi.
   useEffect(() => {
-    if (!cameraReady || pendingConfirm || greenOk || captureError) return undefined;
+    if (!cameraReady || pendingConfirm || greenOk || captureError || captureStopped) return undefined;
     const tracker = trackerRef.current;
     tracker.start();
     const timer = setTimeout(() => {
       if (loopRef.current) failCaptureRef.current(CaptureErrorCode.timeout);
     }, tracker.remainingMs());
     return () => clearTimeout(timer);
-  }, [cameraReady, pendingConfirm, greenOk, captureError, phaseIndex]);
+  }, [cameraReady, pendingConfirm, greenOk, captureError, captureStopped, phaseIndex]);
 
   const handleCaptureRetry = useCallback(() => {
     // Nouvelle session : le serveur a pu fermer l'étape de l'ancienne.
@@ -584,6 +853,7 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
         form_document_type: ctrl.documentType ?? '',
         form_document_country: ctrl.documentCountry ?? '',
         session_id: sessionId.current,
+        enable_card_detect: String(cardDocument),
         request_type: 'webview',
       };
       const requestId = request.id;
@@ -602,7 +872,7 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
       delete p.callback_url;
       return p;
     },
-    [ctrl],
+    [ctrl, cardDocument],
   );
 
   const buildValidationPayload = useCallback(
@@ -627,15 +897,45 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
   // ---- save document ----
   const saveDocument = useCallback(
     async (phaseVal, fileUrl, filename) => {
-      const payload = buildBasePayload(phaseVal === 'face' ? 3 : 1, phaseVal, filename);
+      // Aligné sur la webview : recto → step-1 / « recto », verso → step-2 /
+      // « verso », selfie → step-3 / « face », et save_only_response.
+      const SAVE_STEP = { front: 1, back: 2, face: 3 };
+      const SAVE_FACE = { front: 'recto', back: 'verso', face: 'face' };
+      const payload = buildBasePayload(
+        SAVE_STEP[phaseVal] ?? 1,
+        SAVE_FACE[phaseVal] ?? phaseVal,
+        filename,
+      );
       payload.url = `${fileUrl}?filename=${filename}`;
+      payload.save_only_response = 'true';
+
+      // Comme la webview : le recto/verso d'un document custom (choisi à la
+      // première étape ou enchaîné) passe par /other-documents au lieu de
+      // /save-document. Le selfie reste sur /save-document.
+      const customDoc = ctrl.selectedCustomDocument;
+      if (customDoc && phaseVal !== 'face') {
+        const resp = await ctrl.apiService.applyRequestService({
+          path: `/individuals/${ctrl.config.sessionId}/verifications/other-documents`,
+          data: { ...payload, language: lang },
+          headers: requestHeaders(),
+        });
+        // Un document enchaîné explicitement optionnel ne bloque pas le
+        // parcours ; sinon le premier check invalide est montré à l'utilisateur.
+        const activeDoc = ctrl.activeChainedDocument ?? customDoc;
+        if (activeDoc?.required !== false) {
+          const message = otherDocumentsCheckMessage(resp, lang);
+          if (message) throw new UserFacingError(message);
+        }
+        return;
+      }
+
       await ctrl.apiService.applyRequestService({
         path: `/individuals/${ctrl.config.sessionId}/verifications/save-document`,
         data: payload,
         headers: requestHeaders(),
       });
     },
-    [ctrl, buildBasePayload, requestHeaders],
+    [ctrl, buildBasePayload, requestHeaders, lang],
   );
 
   // ---- confirmation ----
@@ -644,15 +944,18 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
 
     setSubmitting(true);
     setConfirmStatus('progress');
-    setConfirmMessage(tr('cameraCapture.dataPreparation'));
+    // Messages alignés sur la webview : « Enregistrement en cours » pendant
+    // l'upload, « Sauvegarde des données en cours » pendant save-document, puis
+    // le libellé de chaque validation.
+    setConfirmMessage(tr('cameraCapture.recordingInProgress'));
     setConfirmPercent(0.15);
     setConfirmError(null);
 
     try {
-      const filename = `${Date.now()}-${phase}.jpg`;
+      // Comme la webview : suffixe « -custom » pour un document custom.
+      const filename = `${Date.now()}${ctrl.selectedCustomDocument ? '-custom' : ''}-${phase}.jpg`;
 
       // 1. Upload to S3
-      setConfirmMessage(tr('cameraCapture.sendingDocument'));
       setConfirmPercent(0.3);
 
       const signed = await ctrl.apiService.generateSignedUploadUrl({
@@ -672,12 +975,20 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
       ctrl.saveUploadedFile({ phase, url: publicUrl, name: filename, key });
 
       // 2. Save document
-      setConfirmMessage(tr('cameraCapture.savingDocument'));
+      setConfirmMessage(tr('cameraCapture.pleaseWait'));
       setConfirmPercent(0.5);
       await saveDocument(phase, publicUrl, filename);
 
       // 3. Run validations
-      const validations = getValidationDefs(phase, phases.includes('back'), lang);
+      // Document custom choisi à la première étape (pas enchaîné) :
+      // other-documents fait déjà la validation, on retire
+      // personal-data-checking (comme la webview).
+      const customDoc = ctrl.selectedCustomDocument;
+      const isFirstStepCustomDocument = !!customDoc
+        && !(customDoc.enableDocumentChain && customDoc.previousDocumentKey);
+      const validations = getValidationDefs(phase, phases.includes('back'), lang)
+        .filter((v) => !(isFirstStepCustomDocument
+          && v.path.includes('/verifications/personal-data-checking')));
 
       for (let i = 0; i < validations.length; i++) {
         const v = validations[i];
@@ -692,10 +1003,10 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
             headers: requestHeaders(),
           });
           const failure = getValidationFailure(resp, v);
+          // Comme la webview : en erreur la barre garde son pourcentage (rouge).
           if (failure && v.wait) {
             setConfirmStatus('error');
             setConfirmError(failure.message);
-            setConfirmPercent(null);
             setSubmitting(false);
             return;
           }
@@ -703,29 +1014,31 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
           if (v.wait) {
             setConfirmStatus('error');
             setConfirmError(v.errorMessage);
-            setConfirmPercent(null);
             setSubmitting(false);
             return;
           }
         }
       }
 
-      // 4. Success
+      // 4. Success (webview : « Vérifications réussies », sinon pleaseWait)
       setConfirmStatus('success');
       setConfirmMessage(
         validations.length > 0
           ? tr('cameraCapture.validationSuccess')
-          : tr('cameraCapture.documentSaved'),
+          : tr('cameraCapture.pleaseWait'),
       );
       setConfirmPercent(1.0);
 
-      // Wait 2s so user sees the green success state
-      await new Promise((r) => setTimeout(r, 2000));
+      // État vert visible un instant avant de continuer.
+      await new Promise((r) => setTimeout(r, CONFIRM_SUCCESS_DELAY_MS));
+
+      // Sortie animée de la confirmation avant l'étape suivante.
+      await playConfirmExit();
 
       if (isLastPhase) {
         try {
           let FileSystem = null;
-          try { FileSystem = require('expo-file-system'); } catch {}
+          try { FileSystem = require('expo-file-system/legacy'); } catch {}
           if (FileSystem?.deleteAsync) {
             await FileSystem.deleteAsync(capturedUri, { idempotent: true });
           } else {
@@ -735,7 +1048,10 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
           }
         } catch {}
 
-        const startedChainedDocument = ctrl.completeCurrentDocumentAndContinue?.() === true;
+        const selectedOptionId = ctrl.selectedChainedDocumentOption?.id;
+        const startedChainedDocument = ctrl.completeCurrentDocumentAndContinue?.({
+          completedSelectedOptionId: selectedOptionId != null ? String(selectedOptionId) : undefined,
+        }) === true;
         if (!startedChainedDocument) {
           ctrl.goToStep(DataleonFlowStep.success);
         }
@@ -745,7 +1061,7 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
       // Delete temp photo file — best-effort, non-blocking
       try {
         let FileSystem = null;
-        try { FileSystem = require('expo-file-system'); } catch {}
+        try { FileSystem = require('expo-file-system/legacy'); } catch {}
         if (FileSystem?.deleteAsync) {
           await FileSystem.deleteAsync(capturedUri, { idempotent: true });
         } else {
@@ -756,6 +1072,7 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
       } catch {}
 
       // Move to next phase
+      devLog(`confirm ${phase}: done, next step`);
       setPhaseIndex((prev) => prev + 1);
       setPendingConfirm(false);
       setCapturedUri(null);
@@ -767,9 +1084,14 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
       setApiStatus(null);
       setApiMessage(null);
     } catch (e) {
+      // Comme la webview : message générique pour l'utilisateur (jamais le
+      // message technique brut), détail dans les logs ; la barre garde son
+      // pourcentage et passe au rouge.
+      console.warn('[Dataleon] confirm failed:', e?.message ?? e);
       setConfirmStatus('error');
-      setConfirmError(e?.message ?? String(e));
-      setConfirmPercent(null);
+      // Message destiné à l'utilisateur (check other-documents refusé) ;
+      // sinon message générique, jamais l'erreur technique.
+      setConfirmError(e instanceof UserFacingError ? e.message : tr('cameraCapture.confirmError'));
       setSubmitting(false);
     }
   }, [
@@ -784,24 +1106,29 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
     saveDocument,
     buildValidationPayload,
     requestHeaders,
+    playConfirmExit,
   ]);
 
   const handleRetake = useCallback(() => {
-    if (submitting) return;
+    if (submitting || confirmClosingRef.current) return;
     const shouldRestartFromFront = phase === 'back';
 
-    setPendingConfirm(false);
-    setCapturedUri(null);
-    setConfirmStatus(null);
-    setConfirmMessage(null);
-    setConfirmPercent(null);
+    // Comme la webview : la feuille d'erreur se ferme, la confirmation sort
+    // en animation, puis on revient à la caméra.
     setConfirmError(null);
-    setApiStatus(null);
-    setApiMessage(null);
-    setSubmitting(false);
-    trackerRef.current.reset();
-    if (shouldRestartFromFront) setPhaseIndex(0);
-  }, [submitting, phase]);
+    playConfirmExit().then(() => {
+      setPendingConfirm(false);
+      setCapturedUri(null);
+      setConfirmStatus(null);
+      setConfirmMessage(null);
+      setConfirmPercent(null);
+      setApiStatus(null);
+      setApiMessage(null);
+      setSubmitting(false);
+      trackerRef.current.reset();
+      if (shouldRestartFromFront) setPhaseIndex(0);
+    });
+  }, [submitting, phase, playConfirmExit]);
 
   const handleClose = useCallback(() => {
     loopRef.current = false;
@@ -829,8 +1156,20 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
           { icon: <IconGrid size={20} color="#FFF" />, text: tr('cameraStatus.corners') },
         ];
 
+    const hasConfirmError = confirmStatus === 'error' && !!confirmError;
+
     return (
       <View style={styles.container}>
+      <Animated.View
+        style={{
+          flex: 1,
+          transform: [
+            { translateY: confirmEnter.interpolate({ inputRange: [0, 1], outputRange: [-CONFIRM_SLIDE_PX, 0] }) },
+            { translateY: confirmExit.interpolate({ inputRange: [0, 1], outputRange: [0, CONFIRM_SLIDE_PX] }) },
+            { scale: confirmExit.interpolate({ inputRange: [0, 1], outputRange: [1, 0.95] }) },
+          ],
+        }}
+      >
         {/* Captured image */}
         <View style={styles.capturedImageContainer}>
           {capturedUri ? (
@@ -853,23 +1192,9 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
 
           <View style={{ height: 12 }} />
 
-          {confirmStatus === 'error' && confirmError ? (
-            // Error sheet
-            <View>
-              <View style={styles.errorIconWrap}>
-                <IconWarning size={28} color="#EF4444" />
-              </View>
-              <Text style={[styles.errorText, ff]}>{confirmError}</Text>
-              <TouchableOpacity
-                style={[styles.fullButton, { backgroundColor: btnColor, marginTop: 20 }]}
-                onPress={handleRetake}
-              >
-                <Text style={[styles.buttonText, { color: btnTextColor }, ff]}>
-                  {tr('cameraCapture.retake')}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          ) : confirmStatus != null ? (
+          {/* En erreur, la feuille s'ouvre par-dessus (voile sombre sur tout
+              l'écran), sans déplacer le libellé ni la barre. */}
+          {confirmStatus != null ? (
             // Progress bar
             <View>
               <View style={styles.progressLabelRow}>
@@ -884,9 +1209,10 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
                     style={[
                       styles.progressFill,
                       {
-                        width: `${Math.round((confirmPercent ?? 0) * 100)}%`,
+                        width: `${confirmStatus === 'success' ? 100 : Math.round((confirmPercent ?? 0) * 100)}%`,
                         backgroundColor:
-                          confirmStatus === 'success' ? '#22C55E' : '#FFFFFF',
+                          confirmStatus === 'error' ? '#EF4444'
+                            : confirmStatus === 'success' ? '#22C55E' : '#FFFFFF',
                       },
                     ]}
                   />
@@ -921,27 +1247,55 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
             </View>
           )}
         </View>
+
+      </Animated.View>
+
+        {/* Feuille d'erreur : calque indépendant par-dessus toute la page ;
+            l'image, le libellé et la barre restent fixes dessous. */}
+        {hasConfirmError ? (
+          <ErrorSheet
+            message={confirmError}
+            buttonLabel={tr('cameraCapture.retake')}
+            onPress={handleRetake}
+            btnColor={btnColor}
+            btnTextColor={btnTextColor}
+            ff={ff}
+            bottomInset={insets.bottom}
+            testID="confirm-retake"
+          />
+        ) : null}
       </View>
     );
   }
 
   // Live camera view
   const overlayOk = apiStatus === 'ok' || greenOk;
-  const guideColor = overlayOk ? '#22C55E' : '#3B82F6';
+  const guideColor = overlayOk ? '#22C55E' : '#9CA3AF';
 
   return (
     <View style={styles.container}>
       {/* Camera preview */}
       {CameraComponent ? (
         <CameraComponent
+          // Nouvelle instance à chaque étape : onCameraReady se redéclenche.
+          key={`camera-${phaseIndex}-${cameraKey}`}
           ref={cameraRef}
           style={StyleSheet.absoluteFill}
           facing={isFace ? 'front' : 'back'}
           mode="picture"
           animateShutter={false}
           mirror={isFace}
-          pictureSize="1280x960"
-          onCameraReady={() => setCameraReady(true)}
+          // Documents : 1280x960. Selfie : taille par défaut de la caméra
+          // frontale (comme Flutter) — beaucoup de capteurs avant ne
+          // proposent pas 1280x960 et la caméra ne démarrait pas.
+          pictureSize={isFace ? undefined : '1280x960'}
+          onCameraReady={() => {
+            if (typeof __DEV__ !== 'undefined' && __DEV__) console.log(`[Dataleon] camera ready (${phase})`);
+            setCameraReady(true);
+          }}
+          onMountError={(e) => {
+            console.warn('[Dataleon] camera mount error:', e?.message ?? e);
+          }}
         />
       ) : (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }]}>
@@ -988,20 +1342,19 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
         />
 
         {/* REC badge */}
-        <View style={[styles.recBadge, { top: headerTop + 4 }]}>
+        <View style={[styles.recBadge, { top: headerTop }]}>
           <View style={styles.recDot} />
           <Text style={[styles.recText, ff]}>REC</Text>
         </View>
 
         {/* Close button */}
-        <TouchableOpacity style={[styles.closeButton, { top: headerTop }]} onPress={handleClose}>
-          <IconClose size={22} color="#FFF" />
+        <TouchableOpacity
+          style={[styles.closeButton, { top: headerTop }]}
+          onPress={handleClose}
+          testID="capture-close"
+        >
+          <IconClose size={26} color="#FFF" />
         </TouchableOpacity>
-
-        {/* Doc type icon badge */}
-        <View style={[styles.docTypeBadge, { top: headerTop }]}>
-          {docTypeIcon}
-        </View>
 
         {/* Title & message */}
         <View style={[styles.titleOverlay, { top: titleTop }]}>
@@ -1014,7 +1367,7 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
         </View>
 
         {/* Phase dots */}
-        <View style={styles.phaseDots}>
+        <View style={[styles.phaseDots, { bottom: insets.bottom + 16 }]}>
           {phases.map((_, i) => {
             const done =
               i < phaseIndex || (i === phaseIndex && (apiStatus === 'ok' || greenOk));
@@ -1040,25 +1393,23 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
 
       {/* Capture arrêtée sans succès : feuille d'erreur + Réessayer */}
       {captureError ? (
-        <View style={styles.captureErrorBackdrop}>
-          <View style={styles.captureErrorSheet}>
-            <View style={styles.captureErrorIconWrap}>
-              <IconWarning size={24} color="#EF4444" />
-            </View>
-            <Text style={[styles.captureErrorText, ff]}>{captureError}</Text>
-            <TouchableOpacity
-              style={[styles.fullButton, { backgroundColor: btnColor, marginTop: 24, alignSelf: 'stretch' }]}
-              onPress={handleCaptureRetry}
-              activeOpacity={0.8}
-              testID="capture-retry"
-            >
-              <Text style={[styles.buttonText, { color: btnTextColor }, ff]}>
-                {tr('cameraCapture.captureRetry')}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+        <ErrorSheet
+          message={captureError}
+          buttonLabel={tr('cameraCapture.captureRetry')}
+          onPress={handleCaptureRetry}
+          btnColor={btnColor}
+          btnTextColor={btnTextColor}
+          ff={ff}
+          bottomInset={insets.bottom}
+          testID="capture-retry"
+        />
       ) : null}
+
+      {/* Fondu d'entrée de l'étape (noir → caméra), sans bloquer les touches. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: cameraFade, zIndex: 30 }]}
+      />
     </View>
   );
 };
@@ -1070,13 +1421,11 @@ const CameraCapturePage = ({ controller, CameraComponent }) => {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
   // Confirmation
-  capturedImageContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  capturedImageContainer: { flex: 1, minHeight: 0, justifyContent: 'center', alignItems: 'center' },
   capturedImage: { width: '90%', height: '100%' },
   confirmPanel: { paddingHorizontal: 20, paddingBottom: 24, paddingTop: 16 },
   checkRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
   checkText: { color: '#FFF', fontSize: 14, flex: 1, marginLeft: 12 },
-  errorIconWrap: { alignItems: 'center', marginBottom: 4 },
-  errorText: { color: '#FFF', fontSize: 15, lineHeight: 22, textAlign: 'center', marginTop: 12 },
   progressLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   progressLabel: { color: '#FFFFFF', fontSize: 14, fontWeight: '600', textAlign: 'center' },
   progressBarRow: { flexDirection: 'row', alignItems: 'center', marginTop: 10, gap: 8 },
@@ -1103,34 +1452,36 @@ const styles = StyleSheet.create({
   },
   recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#EF4444' },
   recText: { color: '#FFF', fontWeight: '700', fontSize: 13, letterSpacing: 1, marginLeft: 6 },
-  closeButton: {
-    position: 'absolute', right: 16, padding: 8, zIndex: 10, elevation: 10,
-    width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.45)',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  docTypeBadge: {
-    position: 'absolute', left: 16, zIndex: 10, elevation: 10,
-    width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.45)',
-    alignItems: 'center', justifyContent: 'center',
-  },
+  closeButton: { position: 'absolute', right: 12, zIndex: 10, elevation: 10 },
   checkIconWrap: { width: 28, alignItems: 'center', justifyContent: 'center' },
   titleOverlay: { position: 'absolute', left: 24, right: 24, alignItems: 'center', zIndex: 10, elevation: 10 },
-  phaseTitle: { color: '#FFF', fontSize: 18, fontWeight: '500', textAlign: 'center', lineHeight: 24 },
-  apiMessageText: { textAlign: 'center', fontSize: 13, lineHeight: 19, marginTop: 4 },
+  phaseTitle: { color: '#FFF', fontSize: 20, fontWeight: '500', textAlign: 'center', lineHeight: 26 },
+  apiMessageText: { textAlign: 'center', fontSize: 14, lineHeight: 20, marginTop: 4 },
   analyzingText: { color: 'rgba(255,255,255,0.65)', fontSize: 14, textAlign: 'center', marginTop: 4 },
   phaseDots: {
-    position: 'absolute', bottom: 32, flexDirection: 'row', alignSelf: 'center', zIndex: 10, elevation: 10,
+    position: 'absolute', flexDirection: 'row', alignSelf: 'center', zIndex: 10, elevation: 10,
   },
   phaseDot: { width: 32, height: 4, borderRadius: 2, marginHorizontal: 3 },
   // Feuille d'erreur de capture (même style que la webview)
   captureErrorBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end', zIndex: 20, elevation: 20,
+    // Explicite : StyleSheet.absoluteFillObject n'existe plus en RN 0.88 (la
+    // feuille passait dans le flux et poussait le contenu vers le haut).
+    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end', zIndex: 20, elevation: 20,
   },
   captureErrorSheet: {
     backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    paddingHorizontal: 24, paddingTop: 24, paddingBottom: 40, alignItems: 'center',
+    paddingHorizontal: 24, paddingTop: 12, alignItems: 'center',
+    shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 25, shadowOffset: { width: 0, height: 25 },
   },
+  sheetHandle: {
+    width: 40, height: 4, borderRadius: 2, backgroundColor: '#D1D5DB', marginBottom: 20,
+  },
+  sheetButton: {
+    alignSelf: 'stretch', height: 48, borderRadius: 8, marginTop: 24,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  sheetButtonText: { fontSize: 14, fontWeight: '600' },
   captureErrorIconWrap: {
     width: 48, height: 48, borderRadius: 24, backgroundColor: '#FEF2F2',
     alignItems: 'center', justifyContent: 'center',

@@ -23,7 +23,7 @@ The SDK provides a complete document capture and selfie flow with automatic came
 
 ## Prerequisites
 
-- React Native **>= 0.68**
+- React Native **>= 0.79** (required by `@react-native-documents/picker`)
 - React **>= 17**
 - Android SDK **>= 21** (Android 5.0)
 - iOS **>= 13** (if supporting iOS)
@@ -33,7 +33,7 @@ The SDK provides a complete document capture and selfie flow with automatic came
 ## Installation
 
 ```bash
-npm install @dataleon/react-native-sdk@2.0.0-beta
+npm install @dataleon/react-native-sdk@2.0.1
 ```
 
 All required dependencies are included in the SDK.
@@ -43,7 +43,7 @@ If you want to pin this release explicitly in package.json:
 ```json
 {
   "dependencies": {
-    "@dataleon/react-native-sdk": "2.0.0-beta"
+    "@dataleon/react-native-sdk": "2.0.1"
   }
 }
 ```
@@ -233,6 +233,12 @@ export default function App() {
 | `captureFrameIntervalMs` | `number` | | Minimum delay between two images sent to the real-time analysis (default `400`) |
 | `captureMaxAttempts` | `number` | | Maximum images sent for one capture step — front, back or selfie (default `300`) |
 | `captureTimeoutMs` | `number` | | Maximum duration of **each** camera step (front, back, selfie), in ms (default `120000`, 2 min) |
+| `initialLanguage` | `string` | | Language used until the workspace configuration is loaded (default `fr`). ISO-639-1 or ISO-639-3 codes are accepted (`fra` → `fr`) |
+| `customerAssetsBucket` | `string` | | Bucket holding the workspace assets (custom fonts, camera activation image), read through signed GET URLs (default `yap-assets-customer`) |
+| `accountTenant` | `string` | | Sent as `X-Account-Tenant` on API calls |
+| `apiBaseUrl` | `string` | | Override of the API base URL (HTTPS only). Leave it out in production |
+| `pinnedCertificates` | `string[]` | | Optional certificate pinning |
+| `appVersion` | `string` | | Sent as `X-App-Version` (default `2.0.1`) |
 
 During capture, the SDK takes silent snapshots of the camera stream (`takeSnapshot` with react-native-vision-camera; `takePictureAsync({ shutterSound: false })` with expo-camera) and sends them one at a time until the document is accepted. The `captureTimeoutMs` delay starts when the step's camera is ready and restarts for every step (front accepted → 2 minutes for the back, etc.), on **Try again** and on **Retake**; time spent outside the camera (confirmation screen, other screens) does not count. When it expires, image sending and API calls stop at once, even with an analysis in flight, and the screen shows a step-specific message, e.g. "The time allowed to capture the front of your document has expired. Make sure it is well lit and fully visible within the frame, then restart the capture." The server closes a step after 300 images or 6 minutes anyway. For a short, repeatable check (e.g. before each ride), lower the limits:
 
@@ -255,6 +261,23 @@ const config = new DataleonConfig({
 - Chained custom documents now open a dedicated page before camera/upload.
 - The SDK reuses the current country when possible and skips the country step for world-only or single-country custom documents.
 - Uploads are stored by document so a chained document no longer overwrites the previous one.
+- Files are picked with `@react-native-documents/picker` (images and PDF). `expo-document-picker` is used in Expo projects, and the deprecated `react-native-document-picker` is still supported when it is the only one installed.
+- A chained document file is sent to `/verifications/other-documents` only (headers `X-Session-ID`, `X-Custom-Document`); a refused check blocks the step with its error message.
+- Leaving the chained intro or upload page (back) exits the chained flow.
+
+### Workspace configuration honoured by the SDK
+
+The flow mirrors the Flutter SDK (2.0.13) and the webview:
+
+- **Loading screen**: a spinner while `/config/chart` is fetched, then the workspace logo, a progress bar in the principal color and the steps *content → request → theme → ready*.
+- **White label**: `hideDataleonBranding` (advanced design, dashboard or chart configuration) hides the Dataleon mentions on the loading and welcome screens.
+- **Custom fonts**: `customFontEnabled` + `fontTinyKey` / `fontNormalKey` / `fontBoldKey`, loaded with `expo-font` when available (families `DataleonCustom-Light`, `DataleonCustom`, `DataleonCustom-Bold`).
+- **Texts**: `intro_title`, `intro_preambule`, `intro_terms`, `documentType_title`, `documentType_description`, `intro_custom_document(_cta)`, `outro_title`, `outro_description`, `chainedDocument_outro_*`.
+- **Camera activation image**: `cameraActivationImageKey` (direct `https://` URL or object of `customerAssetsBucket`).
+- **Header**: logo, optional progress bar (`progressBarEnabled`, `progressBarCurrent`, `progressBarTotal`), back and close buttons.
+- **Optional documents** (`required: false`) can be skipped; custom documents whose `conditionStatus` is `false` are not shown.
+- **Validation errors** returned by the capture API (personal data, document, liveness…) are shown in a bottom sheet with a **Retake** button.
+- No automatic redirection at the end of the flow: the host app takes over in `onResult` / `onClose`.
 
 ### `DataleonFlowScreen`
 
@@ -341,13 +364,13 @@ const handleResult = (result) => {
 
 ## Expo Projects
 
-For Expo projects, install `expo-camera` alongside the SDK:
+For Expo projects, install the native modules used by the SDK alongside it:
 
 ```bash
-npx expo install expo-camera
+npx expo install expo-camera expo-document-picker expo-font react-native-svg react-native-safe-area-context
 ```
 
-The SDK will automatically detect `expo-camera` and use it. No additional configuration is needed.
+The SDK automatically detects `expo-camera` (capture), `expo-document-picker` (chained document upload) and `expo-font` (workspace custom fonts). No additional configuration is needed. See `example-expo` (Expo SDK 58, React Native 0.88) and `example-bare` (React Native 0.89).
 
 > **Note:** The SDK works in Expo Go with `expo-camera`. For projects with a dev-client, `react-native-vision-camera` will be used.
 

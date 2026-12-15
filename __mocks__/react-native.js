@@ -58,7 +58,10 @@ const Animated = {
   View: c('Animated.View'),
   timing: () => ({ start: (cb) => cb && cb() }),
   spring: () => ({ start: (cb) => cb && cb() }),
+  loop: () => ({ start: () => {}, stop: () => {} }),
 };
+
+const Easing = { out: (fn) => fn, in: (fn) => fn, inOut: (fn) => fn, cubic: (v) => v, linear: (v) => v };
 
 const Alert = { alert: jest.fn() };
 
@@ -85,6 +88,7 @@ module.exports = {
   Dimensions,
   Platform,
   Animated,
+  Easing,
   Alert,
   PermissionsAndroid,
   Linking,

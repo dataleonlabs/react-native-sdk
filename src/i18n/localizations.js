@@ -125,41 +125,56 @@ export function customDocLabel(lang, doc) {
 }
 
 // ========================== FRENCH ==========================
+// Généré depuis dataleon_flutter (lib/i18n/dataleon_localizations.dart) : garder
+// les deux SDK identiques.
 const FR = {
+  otherDocumentChecks: {
+    default: "Ce document n'a pas pu être validé. Veuillez réessayer avec un autre fichier.",
+    file_type: "Le format de ce fichier n'est pas accepté. Veuillez importer un autre fichier.",
+    file_max_size: "Ce fichier est trop volumineux. Veuillez importer un fichier plus léger.",
+  },
+  loadingScreen: {
+    content: 'Chargement de la configuration…',
+    request: 'Préparation de votre dossier…',
+    theme: 'Application du thème…',
+    ready: 'Presque prêt…',
+  },
   intro: {
-    preambule:
-      "{{appName}} utilise la plateforme Dataleon sécurisée pour automatiser la vérification des pièces d'identité en ",
+    preambule: '{{appName}} utilise la plateforme Dataleon sécurisée pour automatiser la vérification des pièces d\'identité en ',
     preambleTitle: 'Préambule',
     languagePlaceholder: 'Sélectionner la langue',
     requirements: {
       title: 'Pour poursuivre la vérification, veuillez préparer les informations suivantes :',
-      idDocument: "Votre document d'identité",
+      idDocument: 'Votre document d\'identité',
       rearCamera: 'Caméra arrière pour prendre en photo votre document',
       frontCamera: 'Caméra frontale pour prendre une photo',
     },
-    dataSecurity:
-      'Vos documents sont chiffrés et seront supprimés de notre système après le traitement.',
-    termsNotice: "En continuant, j'accepte les ",
-    termsOfUse: "conditions générales d'utilisation",
+    dataSecurity: 'Vos documents sont chiffrés et seront supprimés de notre système après le traitement.',
+    termsNotice: 'En continuant, j\'accepte les ',
+    termsOfUse: 'conditions générales d\'utilisation',
     and: ' et la ',
     privacyPolicy: 'politique de confidentialité',
     startVerification: 'Démarrer ma vérification',
     formAvailability: 'Ce formulaire est individualisé et disponible pendant 14 jours.',
   },
   cameraAccess: {
-    title: "Autorisez l'accès à votre appareil photo",
-    description:
-      "Pour vérifier votre document d'identité, nous avons besoin de pouvoir filmer à la fois votre document et votre visage. Pour ce faire, vous devez autoriser l'accès à la caméra.",
+    title: 'Autorisez l\'accès à votre appareil photo',
+    description: 'Pour vérifier votre document d\'identité, nous avons besoin de pouvoir filmer à la fois votre document et votre visage. Pour ce faire, vous devez autoriser l\'accès à la caméra.',
     privacy: 'Votre appareil photo ne sera pas utilisé en arrière-plan.',
-    allowAccess: "J'autorise l'accès",
+    allowAccess: 'J\'autorise l\'accès',
     continue: 'Continuer',
+    errors: {
+      denied: 'L\'accès à la caméra a été refusé. Veuillez l\'autoriser dans les paramètres.',
+      notFound: 'Aucune caméra détectée sur cet appareil.',
+      notReadable: 'La caméra est utilisée par une autre application.',
+      unknown: 'Impossible d\'accéder à la caméra. Veuillez réessayer.',
+    },
   },
   documentTypeStep: {
     title: 'Sélectionnez le type de document à transmettre',
-    description:
-      "Afin de nous assurer de la validité de votre document, nous avons besoin de connaître le type de document d'identité à analyser.",
+    description: 'Afin de nous assurer de la validité de votre document, nous avons besoin de connaître le type de document d\'identité à analyser.',
     documents: {
-      id: "Carte d'identité",
+      id: 'Carte d\'identité',
       permis: 'Permis de conduire',
       por: 'Titre de séjour',
       passport: 'Passeport',
@@ -169,7 +184,7 @@ const FR = {
   documentListType: {
     bankStatement: 'Relevé bancaire',
     liasseFiscale: 'Liasses fiscales',
-    amortisedLoanSchedule: "Prêt d'amortissement",
+    amortisedLoanSchedule: 'Prêt d\'amortissement',
     accounting: 'Document Comptabilité',
     invoice: 'Facture',
     receipt: 'Ticket de caisse',
@@ -179,10 +194,10 @@ const FR = {
     payslip: 'Bulletin de salaire',
     carteGrise: 'Carte grise',
     proofAddress: 'Titre de séjour',
-    identityDocument: "Document d'identité",
+    identityDocument: 'Document d\'identité',
     drivingLicense: 'Permis de conduire',
-    tax: "Avis d'imposition",
-    certificate_of_incorporation: "Certificat d'incorporation",
+    tax: 'Avis d\'imposition',
+    certificate_of_incorporation: 'Certificat d\'incorporation',
     nui_entreprise: 'NUI Entreprise',
     financial_statements: 'États financiers',
     RCCM: 'Registre du Commerce et du Crédit Mobilier (RCCM)',
@@ -198,9 +213,8 @@ const FR = {
     certificate_of_good_standing: 'Certificat de bonne conduite',
   },
   documentCountry: {
-    title: "Sélectionnez le pays d'origine de votre document",
-    description:
-      "Afin de nous assurer de la validité de votre document, nous avons besoin de connaître le pays d'origine de votre document d'identité.",
+    title: 'Sélectionnez le pays d\'origine de votre document',
+    description: 'Afin de nous assurer de la validité de votre document, nous avons besoin de connaître le pays d\'origine de votre document d\'identité.',
     searchPlaceholder: 'Rechercher un pays...',
     noResults: 'Aucun résultat trouvé',
   },
@@ -212,7 +226,7 @@ const FR = {
     frontShort: 'Recto',
     backShort: 'Verso',
     selfieShort: 'Selfie',
-    docName_id: "carte d'identité",
+    docName_id: 'carte d\'identité',
     docName_permis: 'permis de conduire',
     docName_passport: 'passeport',
     docName_por: 'titre de séjour',
@@ -226,6 +240,8 @@ const FR = {
     captureTimeoutFace: 'Le temps imparti pour prendre votre selfie est écoulé. Placez votre visage dans le cadre, dans un endroit bien éclairé, puis relancez la capture.',
     captureRetry: 'Réessayer',
     confirm: 'Confirmer',
+    recordingInProgress: 'Enregistrement en cours',
+    confirmError: 'Une erreur est survenue. Veuillez contacter le support.',
     pleaseWait: 'Sauvegarde des données en cours',
     validationSuccess: 'Vérifications réussies',
     documentSaved: 'Document enregistré',
@@ -243,17 +259,12 @@ const FR = {
   },
   validations: {
     personalData: 'Vérification des informations personnelles',
-    personalDataError:
-      "Nous n'avons pas pu confirmer la correspondance entre votre nom et celui figurant sur votre document d'identité. Veuillez réessayer en vous assurant que vous êtes bien le propriétaire légitime du document.",
+    personalDataError: 'Nous n\'avons pas pu confirmer la correspondance entre votre nom et celui figurant sur votre document d\'identité. Veuillez réessayer en vous assurant que vous êtes bien le propriétaire légitime du document.',
     personalDataErrors: {
-      fullName:
-        "Nous n'avons pas pu confirmer la correspondance entre votre nom et celui figurant sur votre document d'identité. Veuillez réessayer en vous assurant que vous êtes bien le propriétaire légitime du document.",
-      countryMismatch:
-        "Nous n'avons pas été en mesure de confirmer la correspondance entre le pays indiqué que vous avez fourni et celui figurant sur votre pièce d'identité. Veuillez réessayer en vous assurant que vous êtes bien le propriétaire légitime du document dans le bon pays.",
-      expired:
-        "Votre document d'identité semble avoir expiré. Veuillez réessayer en sélectionnant un autre document valide.",
-      age:
-        'Vous devez avoir au moins 18 ans pour accéder à cette fonctionnalité. Veuillez réessayer en confirmant votre âge avec le service client.',
+      fullName: 'Nous n\'avons pas pu confirmer la correspondance entre votre nom et celui figurant sur votre document d\'identité. Veuillez réessayer en vous assurant que vous êtes bien le propriétaire légitime du document.',
+      countryMismatch: 'Nous n\'avons pas été en mesure de confirmer la correspondance entre le pays indiqué que vous avez fourni et celui figurant sur votre pièce d\'identité. Veuillez réessayer en vous assurant que vous êtes bien le propriétaire légitime du document dans le bon pays.',
+      expired: 'Votre document d\'identité semble avoir expiré. Veuillez réessayer en sélectionnant un autre document valide.',
+      age: 'Vous devez avoir au moins 18 ans pour accéder à cette fonctionnalité. Veuillez réessayer en confirmant votre âge avec le service client.',
     },
     blacklist: 'Vérification de conformité',
     blacklistError: 'Le contrôle de conformité a échoué.',
@@ -264,8 +275,7 @@ const FR = {
   },
   outroStep: {
     title: 'Merci !',
-    description:
-      'Vos documents ont bien été envoyés et sont en cours de vérification. Vous pouvez fermer cette page en toute sécurité.',
+    description: 'Vos documents ont bien été envoyés et sont en cours de vérification. Vous pouvez fermer cette page en toute sécurité.',
     submitting: 'Nous finalisons la transmission de vos documents...',
     redirect: 'Redirection automatique dans {{seconds}} s.',
     retry: 'Réessayer',
@@ -274,23 +284,36 @@ const FR = {
   common: {
     continue: 'Continuer',
     language: 'Langue',
-    search: 'Rechercher...',
     selectLanguage: 'Sélectionner la langue',
+    search: 'Rechercher',
+    progressLabel: 'de progression',
+    stepLabel: 'Étape',
     alreadyProcessedTitle: 'Vérification terminée',
     alreadyProcessedDesc: 'Vous pouvez fermer cette page en toute sécurité.',
     errorTitle: 'Une erreur est survenue',
-    errorDesc:
-      'Un problème est survenu lors du traitement de votre demande. Veuillez vérifier votre connexion et réessayer plus tard.',
+    errorDesc: 'Un problème est survenu lors du traitement de votre demande. Veuillez vérifier votre connexion et réessayer plus tard.',
     retry: 'Réessayer',
     close: 'Fermer',
   },
 };
 
 // ========================== ENGLISH ==========================
+// Généré depuis dataleon_flutter (lib/i18n/dataleon_localizations.dart) : garder
+// les deux SDK identiques.
 const EN = {
+  otherDocumentChecks: {
+    default: "This document could not be validated. Please try again with another file.",
+    file_type: "This file format is not accepted. Please upload another file.",
+    file_max_size: "This file is too large. Please upload a smaller file.",
+  },
+  loadingScreen: {
+    content: 'Loading configuration…',
+    request: 'Preparing your file…',
+    theme: 'Applying theme…',
+    ready: 'Almost ready…',
+  },
   intro: {
-    preambule:
-      '{{appName}} uses the secure Dataleon platform to automate identity document verification in ',
+    preambule: '{{appName}} uses the secure Dataleon platform to automate identity document verification in ',
     preambleTitle: 'Preamble',
     languagePlaceholder: 'Select language',
     requirements: {
@@ -299,8 +322,7 @@ const EN = {
       rearCamera: 'Rear camera to take a photo of your document',
       frontCamera: 'Front camera to take a photo',
     },
-    dataSecurity:
-      'Your documents are encrypted and will be deleted from our system after processing.',
+    dataSecurity: 'Your documents are encrypted and will be deleted from our system after processing.',
     termsNotice: 'By continuing, I accept the ',
     termsOfUse: 'terms of use',
     and: ' and the ',
@@ -310,16 +332,20 @@ const EN = {
   },
   cameraAccess: {
     title: 'Allow access to your camera',
-    description:
-      'To verify your identity document, we need to be able to film both your document and your face. To do this, you must allow access to the camera.',
+    description: 'To verify your identity document, we need to be able to film both your document and your face. To do this, you must allow access to the camera.',
     privacy: 'Your camera will not be used in the background.',
     allowAccess: 'I allow access',
     continue: 'Continue',
+    errors: {
+      denied: 'Camera access was denied. Please enable it in settings.',
+      notFound: 'No camera found on this device.',
+      notReadable: 'The camera is in use by another application.',
+      unknown: 'Unable to access the camera. Please try again.',
+    },
   },
   documentTypeStep: {
     title: 'Select the type of document to submit',
-    description:
-      'To ensure the validity of your document, we need to know the type of identity document to analyze.',
+    description: 'To ensure the validity of your document, we need to know the type of identity document to analyze.',
     documents: {
       id: 'Identity Card',
       permis: 'Driving License',
@@ -361,8 +387,7 @@ const EN = {
   },
   documentCountry: {
     title: 'Select the country of origin of your document',
-    description:
-      'To ensure the validity of your document, we need to know the country of origin of your identity document.',
+    description: 'To ensure the validity of your document, we need to know the country of origin of your identity document.',
     searchPlaceholder: 'Search for a country...',
     noResults: 'No results found',
   },
@@ -375,7 +400,7 @@ const EN = {
     backShort: 'Back',
     selfieShort: 'Selfie',
     docName_id: 'ID card',
-    docName_permis: "driver's license",
+    docName_permis: 'driver\'s license',
     docName_passport: 'passport',
     docName_por: 'residence permit',
     analyzing: 'Analyzing…',
@@ -388,6 +413,8 @@ const EN = {
     captureTimeoutFace: 'The time allowed to take your selfie has expired. Position your face within the frame in a well-lit place, then restart the capture.',
     captureRetry: 'Try again',
     confirm: 'Confirm',
+    recordingInProgress: 'Recording in progress',
+    confirmError: 'An error occurred. Please contact support.',
     pleaseWait: 'Saving data in progress',
     validationSuccess: 'Verifications passed',
     documentSaved: 'Document saved',
@@ -405,16 +432,12 @@ const EN = {
   },
   validations: {
     personalData: 'Verifying personal information',
-    personalDataError:
-      "We couldn't verify the match between your name and the one on your identity document. Please try again, ensuring you are the legitimate owner of the document.",
+    personalDataError: 'We couldn\'t verify the match between your name and the one on your identity document. Please try again, ensuring you are the legitimate owner of the document.',
     personalDataErrors: {
-      fullName:
-        "We couldn't verify the match between your name and the one on your identity document. Please try again, ensuring you are the legitimate owner of the document.",
-      countryMismatch:
-        "We couldn't verify the match between the country you provided and the one on your identity document. Please try again, ensuring you are the legitimate owner of the document in the correct country.",
+      fullName: 'We couldn\'t verify the match between your name and the one on your identity document. Please try again, ensuring you are the legitimate owner of the document.',
+      countryMismatch: 'We couldn\'t verify the match between the country you provided and the one on your identity document. Please try again, ensuring you are the legitimate owner of the document in the correct country.',
       expired: 'Your identity document appears to be expired. Please try again with a valid document.',
-      age:
-        'You must be at least 18 years old to access this feature. Please try again by confirming your age with customer service.',
+      age: 'You must be at least 18 years old to access this feature. Please try again by confirming your age with customer service.',
     },
     blacklist: 'Compliance check',
     blacklistError: 'Compliance check failed.',
@@ -425,8 +448,7 @@ const EN = {
   },
   outroStep: {
     title: 'Thank you!',
-    description:
-      'Your documents have been sent and are being verified. You can safely close this page.',
+    description: 'Your documents have been sent and are being verified. You can safely close this page.',
     submitting: 'We are finalizing the transmission of your documents...',
     redirect: 'Automatic redirect in {{seconds}} s.',
     retry: 'Retry',
@@ -435,23 +457,36 @@ const EN = {
   common: {
     continue: 'Continue',
     language: 'Language',
-    search: 'Search...',
-    selectLanguage: 'Select Language',
+    selectLanguage: 'Select language',
+    search: 'Search',
+    progressLabel: 'complete',
+    stepLabel: 'Step',
     alreadyProcessedTitle: 'Verification complete',
     alreadyProcessedDesc: 'You can safely close this page.',
     errorTitle: 'An error occurred',
-    errorDesc:
-      'A problem occurred while processing your request. Please check your connection and try again later.',
+    errorDesc: 'A problem occurred while processing your request. Please check your connection and try again later.',
     retry: 'Retry',
     close: 'Close',
   },
 };
 
 // ========================== SPANISH ==========================
+// Généré depuis dataleon_flutter (lib/i18n/dataleon_localizations.dart) : garder
+// les deux SDK identiques.
 const ES = {
+  otherDocumentChecks: {
+    default: "No se ha podido validar este documento. Vuelva a intentarlo con otro archivo.",
+    file_type: "El formato de este archivo no es aceptado. Suba otro archivo.",
+    file_max_size: "Este archivo es demasiado grande. Suba un archivo más ligero.",
+  },
+  loadingScreen: {
+    content: 'Cargando la configuración…',
+    request: 'Preparando su expediente…',
+    theme: 'Aplicando el tema…',
+    ready: 'Casi listo…',
+  },
   intro: {
-    preambule:
-      '{{appName}} utiliza la plataforma segura Dataleon para automatizar la verificación de documentos de identidad en ',
+    preambule: '{{appName}} utiliza la plataforma segura Dataleon para automatizar la verificación de documentos de identidad en ',
     preambleTitle: 'Preámbulo',
     languagePlaceholder: 'Seleccionar idioma',
     requirements: {
@@ -460,8 +495,7 @@ const ES = {
       rearCamera: 'Cámara trasera para fotografiar su documento',
       frontCamera: 'Cámara frontal para tomar una foto',
     },
-    dataSecurity:
-      'Sus documentos están cifrados y se eliminarán de nuestro sistema después del procesamiento.',
+    dataSecurity: 'Sus documentos están cifrados y se eliminarán de nuestro sistema después del procesamiento.',
     termsNotice: 'Al continuar, acepto los ',
     termsOfUse: 'términos de uso',
     and: ' y la ',
@@ -470,16 +504,14 @@ const ES = {
   },
   cameraAccess: {
     title: 'Permita el acceso a su cámara',
-    description:
-      'Para verificar su documento de identidad, necesitamos poder filmar su documento y su rostro. Para ello, debe permitir el acceso a la cámara.',
+    description: 'Para verificar su documento de identidad, necesitamos poder filmar su documento y su rostro. Para ello, debe permitir el acceso a la cámara.',
     privacy: 'Su cámara no se utilizará en segundo plano.',
     allowAccess: 'Permitir acceso',
     continue: 'Continuar',
   },
   documentTypeStep: {
     title: 'Seleccione el tipo de documento a enviar',
-    description:
-      'Para asegurar la validez de su documento, necesitamos conocer el tipo de documento de identidad a analizar.',
+    description: 'Para asegurar la validez de su documento, necesitamos conocer el tipo de documento de identidad a analizar.',
     documents: {
       id: 'Documento de identidad',
       permis: 'Licencia de conducir',
@@ -490,8 +522,7 @@ const ES = {
   },
   documentCountry: {
     title: 'Seleccione el país de origen de su documento',
-    description:
-      'Para asegurar la validez de su documento, necesitamos conocer el país de origen de su documento de identidad.',
+    description: 'Para asegurar la validez de su documento, necesitamos conocer el país de origen de su documento de identidad.',
     searchPlaceholder: 'Buscar un país...',
     noResults: 'No se encontraron resultados',
   },
@@ -500,6 +531,13 @@ const ES = {
     frontLabel: 'Coloque el frente de su {{document}} en el marco',
     backLabel: 'Coloque el reverso de su {{document}} en el marco',
     selfieLabel: 'Tome un selfie',
+    frontShort: 'Frente',
+    backShort: 'Reverso',
+    selfieShort: 'Selfie',
+    docName_id: 'documento de identidad',
+    docName_permis: 'licencia de conducir',
+    docName_passport: 'pasaporte',
+    docName_por: 'permiso de residencia',
     analyzing: 'Analizando…',
     retake: 'Repetir',
     captureFailed: 'No se pudo completar la captura. Revise la iluminación y el encuadre e inténtelo de nuevo.',
@@ -507,11 +545,11 @@ const ES = {
     captureTimeoutBack: 'El tiempo previsto para capturar el reverso de su documento ha finalizado. Asegúrese de que esté bien iluminado y completamente visible dentro del marco y vuelva a iniciar la captura.',
     captureTimeoutPassport: 'El tiempo previsto para capturar su pasaporte ha finalizado. Asegúrese de que esté bien iluminado y completamente visible dentro del marco y vuelva a iniciar la captura.',
     captureTimeoutFace: 'El tiempo previsto para tomar su selfie ha finalizado. Coloque su rostro dentro del marco, en un lugar bien iluminado, y vuelva a iniciar la captura.',
-    frontShort: 'Frente',
-    backShort: 'Reverso',
-    selfieShort: 'Selfie',
     captureRetry: 'Reintentar',
     confirm: 'Confirmar',
+    recordingInProgress: 'Guardado en curso',
+    confirmError: 'Se produjo un error. Póngase en contacto con el soporte.',
+    pleaseWait: 'Guardando datos en curso',
     validationSuccess: 'Verificaciones exitosas',
     documentSaved: 'Documento guardado',
     dataPreparation: 'Preparando datos',
@@ -528,17 +566,12 @@ const ES = {
   },
   validations: {
     personalData: 'Verificación de información personal',
-    personalDataError:
-      'No pudimos verificar la correspondencia entre su nombre y el de su documento.',
+    personalDataError: 'No pudimos verificar la correspondencia entre su nombre y el de su documento.',
     personalDataErrors: {
-      fullName:
-        'No pudimos verificar la coincidencia entre su nombre y el que figura en su documento de identidad. Inténtelo de nuevo asegurándose de que es el titular legítimo del documento.',
-      countryMismatch:
-        'No pudimos verificar la coincidencia entre el país que proporcionó y el que figura en su documento de identidad. Inténtelo de nuevo asegurándose de que es el titular legítimo del documento en el país correcto.',
-      expired:
-        'Parece que su documento de identidad ha caducado. Inténtelo de nuevo con un documento válido.',
-      age:
-        'Debe tener al menos 18 años para acceder a esta función. Inténtelo de nuevo confirmando su edad con el servicio de atención al cliente.',
+      fullName: 'No pudimos verificar la coincidencia entre su nombre y el que figura en su documento de identidad. Inténtelo de nuevo asegurándose de que es el titular legítimo del documento.',
+      countryMismatch: 'No pudimos verificar la coincidencia entre el país que proporcionó y el que figura en su documento de identidad. Inténtelo de nuevo asegurándose de que es el titular legítimo del documento en el país correcto.',
+      expired: 'Parece que su documento de identidad ha caducado. Inténtelo de nuevo con un documento válido.',
+      age: 'Debe tener al menos 18 años para acceder a esta función. Inténtelo de nuevo confirmando su edad con el servicio de atención al cliente.',
     },
     blacklist: 'Verificación de cumplimiento',
     blacklistError: 'Falló la verificación de cumplimiento.',
@@ -549,21 +582,39 @@ const ES = {
   },
   outroStep: {
     title: '¡Gracias!',
-    description:
-      'Sus documentos han sido enviados y están siendo verificados. Puede cerrar esta página de forma segura.',
+    description: 'Sus documentos han sido enviados y están siendo verificados. Puede cerrar esta página de forma segura.',
     submitting: 'Estamos finalizando la transmisión de sus documentos...',
     redirect: 'Redirección automática en {{seconds}} s.',
     retry: 'Reintentar',
     close: 'Cerrar',
   },
-  common: { continue: 'Continuar', language: 'Idioma', search: 'Buscar...', selectLanguage: 'Seleccionar idioma' },
+  common: {
+    continue: 'Continuar',
+    language: 'Idioma',
+    selectLanguage: 'Seleccionar idioma',
+    search: 'Buscar',
+    progressLabel: 'de progreso',
+    stepLabel: 'Paso',
+  },
 };
 
 // ========================== ARABIC ==========================
+// Généré depuis dataleon_flutter (lib/i18n/dataleon_localizations.dart) : garder
+// les deux SDK identiques.
 const AR = {
+  otherDocumentChecks: {
+    default: "تعذّر التحقق من هذا المستند. يرجى المحاولة مرة أخرى بملف آخر.",
+    file_type: "صيغة هذا الملف غير مقبولة. يرجى تحميل ملف آخر.",
+    file_max_size: "هذا الملف كبير جدًا. يرجى تحميل ملف أصغر حجمًا.",
+  },
+  loadingScreen: {
+    content: 'جارٍ تحميل الإعدادات…',
+    request: 'جارٍ تحضير ملفك…',
+    theme: 'جارٍ تطبيق السمة…',
+    ready: 'جاهز تقريبًا…',
+  },
   intro: {
-    preambule:
-      '{{appName}} يستخدم منصة Dataleon الآمنة لأتمتة التحقق من وثائق الهوية في ',
+    preambule: '{{appName}} يستخدم منصة Dataleon الآمنة لأتمتة التحقق من وثائق الهوية في ',
     preambleTitle: 'مقدمة',
     languagePlaceholder: 'اختر اللغة',
     requirements: {
@@ -581,8 +632,7 @@ const AR = {
   },
   cameraAccess: {
     title: 'اسمح بالوصول إلى الكاميرا',
-    description:
-      'للتحقق من وثيقة هويتك، نحتاج إلى تصوير وثيقتك ووجهك. للقيام بذلك، يجب أن تسمح بالوصول إلى الكاميرا.',
+    description: 'للتحقق من وثيقة هويتك، نحتاج إلى تصوير وثيقتك ووجهك. للقيام بذلك، يجب أن تسمح بالوصول إلى الكاميرا.',
     privacy: 'لن يتم استخدام الكاميرا في الخلفية.',
     allowAccess: 'أسمح بالوصول',
     continue: 'متابعة',
@@ -621,6 +671,9 @@ const AR = {
     selfieShort: 'صورة سيلفي',
     captureRetry: 'إعادة المحاولة',
     confirm: 'تأكيد',
+    recordingInProgress: 'جارٍ الحفظ',
+    confirmError: 'حدث خطأ. يرجى التواصل مع الدعم.',
+    pleaseWait: 'جارٍ حفظ البيانات',
     validationSuccess: 'تم التحقق بنجاح',
     documentSaved: 'تم حفظ الوثيقة',
   },
@@ -639,24 +692,42 @@ const AR = {
     retry: 'إعادة المحاولة',
     close: 'إغلاق',
   },
-  common: { continue: 'متابعة', language: 'اللغة', search: '...بحث', selectLanguage: 'اختر اللغة' },
+  common: {
+    continue: 'متابعة',
+    language: 'اللغة',
+    selectLanguage: 'اختر اللغة',
+    search: 'بحث',
+    progressLabel: 'مكتمل',
+    stepLabel: 'خطوة',
+  },
 };
 
 // ========================== ITALIAN ==========================
+// Généré depuis dataleon_flutter (lib/i18n/dataleon_localizations.dart) : garder
+// les deux SDK identiques.
 const IT = {
+  otherDocumentChecks: {
+    default: "Non è stato possibile convalidare questo documento. Riprova con un altro file.",
+    file_type: "Il formato di questo file non è accettato. Carica un altro file.",
+    file_max_size: "Questo file è troppo grande. Carica un file più leggero.",
+  },
+  loadingScreen: {
+    content: 'Caricamento della configurazione…',
+    request: 'Preparazione del tuo fascicolo…',
+    theme: 'Applicazione del tema…',
+    ready: 'Quasi pronto…',
+  },
   intro: {
-    preambule:
-      "{{appName}} utilizza la piattaforma sicura Dataleon per automatizzare la verifica dei documenti d'identità in ",
+    preambule: '{{appName}} utilizza la piattaforma sicura Dataleon per automatizzare la verifica dei documenti d\'identità in ',
     preambleTitle: 'Preambolo',
     languagePlaceholder: 'Seleziona la lingua',
     requirements: {
       title: 'Per continuare la verifica, prepara le seguenti informazioni:',
-      idDocument: "Il tuo documento d'identità",
+      idDocument: 'Il tuo documento d\'identità',
       rearCamera: 'Fotocamera posteriore per fotografare il documento',
       frontCamera: 'Fotocamera frontale per scattare una foto',
     },
-    dataSecurity:
-      "I tuoi documenti sono criptati e verranno eliminati dal nostro sistema dopo l'elaborazione.",
+    dataSecurity: 'I tuoi documenti sono criptati e verranno eliminati dal nostro sistema dopo l\'elaborazione.',
     termsNotice: 'Continuando, accetto i ',
     termsOfUse: 'termini di utilizzo',
     and: ' e la ',
@@ -664,19 +735,17 @@ const IT = {
     startVerification: 'Avvia la mia verifica',
   },
   cameraAccess: {
-    title: "Consenti l'accesso alla fotocamera",
-    description:
-      "Per verificare il tuo documento d'identità, dobbiamo poter filmare sia il documento che il tuo viso. Per farlo, devi consentire l'accesso alla fotocamera.",
+    title: 'Consenti l\'accesso alla fotocamera',
+    description: 'Per verificare il tuo documento d\'identità, dobbiamo poter filmare sia il documento che il tuo viso. Per farlo, devi consentire l\'accesso alla fotocamera.',
     privacy: 'La fotocamera non verrà utilizzata in background.',
-    allowAccess: "Consento l'accesso",
+    allowAccess: 'Consento l\'accesso',
     continue: 'Continua',
   },
   documentTypeStep: {
     title: 'Seleziona il tipo di documento da inviare',
-    description:
-      "Per garantire la validità del documento, dobbiamo conoscere il tipo di documento d'identità da analizzare.",
+    description: 'Per garantire la validità del documento, dobbiamo conoscere il tipo di documento d\'identità da analizzare.',
     documents: {
-      id: "Carta d'identità",
+      id: 'Carta d\'identità',
       permis: 'Patente di guida',
       por: 'Permesso di soggiorno',
       passport: 'Passaporto',
@@ -685,8 +754,7 @@ const IT = {
   },
   documentCountry: {
     title: 'Seleziona il paese di origine del tuo documento',
-    description:
-      "Per garantire la validità del documento, dobbiamo conoscere il paese di origine del tuo documento d'identità.",
+    description: 'Per garantire la validità del documento, dobbiamo conoscere il paese di origine del tuo documento d\'identità.',
     searchPlaceholder: 'Cerca un paese...',
     noResults: 'Nessun risultato trovato',
   },
@@ -707,11 +775,14 @@ const IT = {
     selfieShort: 'Selfie',
     captureRetry: 'Riprova',
     confirm: 'Conferma',
+    recordingInProgress: 'Salvataggio in corso',
+    confirmError: 'Si è verificato un errore. Contatta l\'assistenza.',
+    pleaseWait: 'Salvataggio dei dati in corso',
     validationSuccess: 'Verifiche superate',
     documentSaved: 'Documento salvato',
   },
   cameraStatus: {
-    lightEnough: "C'è sufficiente illuminazione",
+    lightEnough: 'C\'è sufficiente illuminazione',
     eyesVisible: 'I tuoi occhi sono chiaramente visibili',
     faceVisible: 'Il tuo viso è completamente visibile',
     text: 'Tutto il testo è leggibile',
@@ -720,20 +791,38 @@ const IT = {
   },
   outroStep: {
     title: 'Grazie!',
-    description:
-      'I tuoi documenti sono stati inviati e sono in fase di verifica. Puoi chiudere questa pagina in sicurezza.',
+    description: 'I tuoi documenti sono stati inviati e sono in fase di verifica. Puoi chiudere questa pagina in sicurezza.',
     submitting: 'Stiamo finalizzando la trasmissione dei tuoi documenti...',
     retry: 'Riprova',
     close: 'Chiudi',
   },
-  common: { continue: 'Continua', language: 'Lingua', search: 'Cerca...', selectLanguage: 'Seleziona la lingua' },
+  common: {
+    continue: 'Continua',
+    language: 'Lingua',
+    selectLanguage: 'Seleziona la lingua',
+    search: 'Cerca',
+    progressLabel: 'di avanzamento',
+    stepLabel: 'Fase',
+  },
 };
 
 // ========================== PORTUGUESE ==========================
+// Généré depuis dataleon_flutter (lib/i18n/dataleon_localizations.dart) : garder
+// les deux SDK identiques.
 const PT = {
+  otherDocumentChecks: {
+    default: "Não foi possível validar este documento. Tente novamente com outro ficheiro.",
+    file_type: "O formato deste ficheiro não é aceite. Carregue outro ficheiro.",
+    file_max_size: "Este ficheiro é demasiado grande. Carregue um ficheiro mais leve.",
+  },
+  loadingScreen: {
+    content: 'A carregar a configuração…',
+    request: 'A preparar o seu processo…',
+    theme: 'A aplicar o tema…',
+    ready: 'Quase pronto…',
+  },
   intro: {
-    preambule:
-      '{{appName}} utiliza a plataforma segura Dataleon para automatizar a verificação de documentos de identidade em ',
+    preambule: '{{appName}} utiliza a plataforma segura Dataleon para automatizar a verificação de documentos de identidade em ',
     preambleTitle: 'Preâmbulo',
     languagePlaceholder: 'Selecionar idioma',
     requirements: {
@@ -742,8 +831,7 @@ const PT = {
       rearCamera: 'Câmera traseira para fotografar seu documento',
       frontCamera: 'Câmera frontal para tirar uma foto',
     },
-    dataSecurity:
-      'Seus documentos são criptografados e serão excluídos do nosso sistema após o processamento.',
+    dataSecurity: 'Seus documentos são criptografados e serão excluídos do nosso sistema após o processamento.',
     termsNotice: 'Ao continuar, aceito os ',
     termsOfUse: 'termos de uso',
     and: ' e a ',
@@ -752,16 +840,14 @@ const PT = {
   },
   cameraAccess: {
     title: 'Permita o acesso à sua câmera',
-    description:
-      'Para verificar seu documento de identidade, precisamos filmar seu documento e seu rosto. Para isso, você deve permitir o acesso à câmera.',
+    description: 'Para verificar seu documento de identidade, precisamos filmar seu documento e seu rosto. Para isso, você deve permitir o acesso à câmera.',
     privacy: 'Sua câmera não será usada em segundo plano.',
     allowAccess: 'Eu permito o acesso',
     continue: 'Continuar',
   },
   documentTypeStep: {
     title: 'Selecione o tipo de documento a enviar',
-    description:
-      'Para garantir a validade do documento, precisamos saber o tipo de documento de identidade a analisar.',
+    description: 'Para garantir a validade do documento, precisamos saber o tipo de documento de identidade a analisar.',
     documents: {
       id: 'Carteira de identidade',
       permis: 'Carteira de motorista',
@@ -772,8 +858,7 @@ const PT = {
   },
   documentCountry: {
     title: 'Selecione o país de origem do seu documento',
-    description:
-      'Para garantir a validade do documento, precisamos saber o país de origem do seu documento de identidade.',
+    description: 'Para garantir a validade do documento, precisamos saber o país de origem do seu documento de identidade.',
     searchPlaceholder: 'Buscar um país...',
     noResults: 'Nenhum resultado encontrado',
   },
@@ -794,6 +879,9 @@ const PT = {
     selfieShort: 'Selfie',
     captureRetry: 'Tentar novamente',
     confirm: 'Confirmar',
+    recordingInProgress: 'Gravação em curso',
+    confirmError: 'Ocorreu um erro. Contacte o suporte.',
+    pleaseWait: 'A guardar os dados',
     validationSuccess: 'Verificações aprovadas',
     documentSaved: 'Documento salvo',
   },
@@ -807,31 +895,47 @@ const PT = {
   },
   outroStep: {
     title: 'Obrigado!',
-    description:
-      'Seus documentos foram enviados e estão sendo verificados. Você pode fechar esta página com segurança.',
+    description: 'Seus documentos foram enviados e estão sendo verificados. Você pode fechar esta página com segurança.',
     submitting: 'Estamos finalizando a transmissão dos seus documentos...',
     retry: 'Tentar novamente',
     close: 'Fechar',
   },
-  common: { continue: 'Continuar', language: 'Idioma', search: 'Pesquisar...', selectLanguage: 'Selecionar idioma' },
+  common: {
+    continue: 'Continuar',
+    language: 'Idioma',
+    selectLanguage: 'Selecionar idioma',
+    search: 'Pesquisar',
+    progressLabel: 'de progresso',
+    stepLabel: 'Etapa',
+  },
 };
 
 // ========================== GERMAN ==========================
+// Généré depuis dataleon_flutter (lib/i18n/dataleon_localizations.dart) : garder
+// les deux SDK identiques.
 const DE = {
+  otherDocumentChecks: {
+    default: "Dieses Dokument konnte nicht validiert werden. Bitte versuchen Sie es mit einer anderen Datei erneut.",
+    file_type: "Dieses Dateiformat wird nicht akzeptiert. Bitte laden Sie eine andere Datei hoch.",
+    file_max_size: "Diese Datei ist zu groß. Bitte laden Sie eine kleinere Datei hoch.",
+  },
+  loadingScreen: {
+    content: 'Konfiguration wird geladen…',
+    request: 'Ihre Datei wird vorbereitet…',
+    theme: 'Design wird angewendet…',
+    ready: 'Fast fertig…',
+  },
   intro: {
-    preambule:
-      '{{appName}} nutzt die sichere Dataleon-Plattform zur automatisierten Überprüfung von Ausweisdokumenten in ',
+    preambule: '{{appName}} nutzt die sichere Dataleon-Plattform zur automatisierten Überprüfung von Ausweisdokumenten in ',
     preambleTitle: 'Präambel',
     languagePlaceholder: 'Sprache wählen',
     requirements: {
-      title:
-        'Um die Überprüfung fortzusetzen, bereiten Sie bitte folgende Informationen vor:',
+      title: 'Um die Überprüfung fortzusetzen, bereiten Sie bitte folgende Informationen vor:',
       idDocument: 'Ihr Ausweisdokument',
       rearCamera: 'Rückkamera zum Fotografieren Ihres Dokuments',
       frontCamera: 'Frontkamera für ein Foto',
     },
-    dataSecurity:
-      'Ihre Dokumente sind verschlüsselt und werden nach der Verarbeitung aus unserem System gelöscht.',
+    dataSecurity: 'Ihre Dokumente sind verschlüsselt und werden nach der Verarbeitung aus unserem System gelöscht.',
     termsNotice: 'Durch Fortfahren akzeptiere ich die ',
     termsOfUse: 'Nutzungsbedingungen',
     and: ' und die ',
@@ -840,16 +944,14 @@ const DE = {
   },
   cameraAccess: {
     title: 'Erlauben Sie den Zugriff auf Ihre Kamera',
-    description:
-      'Um Ihr Ausweisdokument zu überprüfen, müssen wir sowohl Ihr Dokument als auch Ihr Gesicht filmen. Dazu müssen Sie den Kamerazugriff erlauben.',
+    description: 'Um Ihr Ausweisdokument zu überprüfen, müssen wir sowohl Ihr Dokument als auch Ihr Gesicht filmen. Dazu müssen Sie den Kamerazugriff erlauben.',
     privacy: 'Ihre Kamera wird nicht im Hintergrund verwendet.',
     allowAccess: 'Zugriff erlauben',
     continue: 'Weiter',
   },
   documentTypeStep: {
     title: 'Wählen Sie den Dokumententyp aus',
-    description:
-      'Um die Gültigkeit Ihres Dokuments sicherzustellen, müssen wir den Typ des Ausweisdokuments kennen.',
+    description: 'Um die Gültigkeit Ihres Dokuments sicherzustellen, müssen wir den Typ des Ausweisdokuments kennen.',
     documents: {
       id: 'Personalausweis',
       permis: 'Führerschein',
@@ -860,8 +962,7 @@ const DE = {
   },
   documentCountry: {
     title: 'Wählen Sie das Herkunftsland Ihres Dokuments',
-    description:
-      'Um die Gültigkeit sicherzustellen, müssen wir das Herkunftsland Ihres Ausweisdokuments kennen.',
+    description: 'Um die Gültigkeit sicherzustellen, müssen wir das Herkunftsland Ihres Ausweisdokuments kennen.',
     searchPlaceholder: 'Land suchen...',
     noResults: 'Keine Ergebnisse gefunden',
   },
@@ -882,6 +983,9 @@ const DE = {
     selfieShort: 'Selfie',
     captureRetry: 'Erneut versuchen',
     confirm: 'Bestätigen',
+    recordingInProgress: 'Speicherung läuft',
+    confirmError: 'Ein Fehler ist aufgetreten. Bitte wenden Sie sich an den Support.',
+    pleaseWait: 'Daten werden gespeichert',
     validationSuccess: 'Überprüfungen bestanden',
     documentSaved: 'Dokument gespeichert',
   },
@@ -895,20 +999,38 @@ const DE = {
   },
   outroStep: {
     title: 'Danke!',
-    description:
-      'Ihre Dokumente wurden gesendet und werden überprüft. Sie können diese Seite sicher schließen.',
+    description: 'Ihre Dokumente wurden gesendet und werden überprüft. Sie können diese Seite sicher schließen.',
     submitting: 'Wir schließen die Übertragung Ihrer Dokumente ab...',
     retry: 'Erneut versuchen',
     close: 'Schließen',
   },
-  common: { continue: 'Weiter', language: 'Sprache', search: 'Suchen...', selectLanguage: 'Sprache wählen' },
+  common: {
+    continue: 'Weiter',
+    language: 'Sprache',
+    selectLanguage: 'Sprache auswählen',
+    search: 'Suchen',
+    progressLabel: 'Fortschritt',
+    stepLabel: 'Schritt',
+  },
 };
 
 // ========================== DUTCH ==========================
+// Généré depuis dataleon_flutter (lib/i18n/dataleon_localizations.dart) : garder
+// les deux SDK identiques.
 const NL = {
+  otherDocumentChecks: {
+    default: "Dit document kon niet worden gevalideerd. Probeer het opnieuw met een ander bestand.",
+    file_type: "Dit bestandsformaat wordt niet geaccepteerd. Upload een ander bestand.",
+    file_max_size: "Dit bestand is te groot. Upload een kleiner bestand.",
+  },
+  loadingScreen: {
+    content: 'Configuratie laden…',
+    request: 'Uw dossier voorbereiden…',
+    theme: 'Thema toepassen…',
+    ready: 'Bijna klaar…',
+  },
   intro: {
-    preambule:
-      '{{appName}} gebruikt het beveiligde Dataleon-platform om de verificatie van identiteitsdocumenten te automatiseren in ',
+    preambule: '{{appName}} gebruikt het beveiligde Dataleon-platform om de verificatie van identiteitsdocumenten te automatiseren in ',
     preambleTitle: 'Preambule',
     languagePlaceholder: 'Taal selecteren',
     requirements: {
@@ -917,8 +1039,7 @@ const NL = {
       rearCamera: 'Achterste camera om uw document te fotograferen',
       frontCamera: 'Frontcamera om een foto te maken',
     },
-    dataSecurity:
-      'Uw documenten zijn versleuteld en worden na verwerking uit ons systeem verwijderd.',
+    dataSecurity: 'Uw documenten zijn versleuteld en worden na verwerking uit ons systeem verwijderd.',
     termsNotice: 'Door verder te gaan, accepteer ik de ',
     termsOfUse: 'gebruiksvoorwaarden',
     and: ' en het ',
@@ -927,16 +1048,14 @@ const NL = {
   },
   cameraAccess: {
     title: 'Geef toegang tot uw camera',
-    description:
-      'Om uw identiteitsdocument te verifiëren, moeten we zowel uw document als uw gezicht kunnen filmen. Hiervoor moet u cameratoegang verlenen.',
+    description: 'Om uw identiteitsdocument te verifiëren, moeten we zowel uw document als uw gezicht kunnen filmen. Hiervoor moet u cameratoegang verlenen.',
     privacy: 'Uw camera wordt niet op de achtergrond gebruikt.',
     allowAccess: 'Ik geef toegang',
     continue: 'Doorgaan',
   },
   documentTypeStep: {
     title: 'Selecteer het type document om in te dienen',
-    description:
-      'Om de geldigheid van uw document te waarborgen, moeten we het type identiteitsdocument kennen.',
+    description: 'Om de geldigheid van uw document te waarborgen, moeten we het type identiteitsdocument kennen.',
     documents: {
       id: 'Identiteitskaart',
       permis: 'Rijbewijs',
@@ -947,8 +1066,7 @@ const NL = {
   },
   documentCountry: {
     title: 'Selecteer het land van herkomst van uw document',
-    description:
-      'Om de geldigheid te waarborgen, moeten we het land van herkomst van uw identiteitsdocument kennen.',
+    description: 'Om de geldigheid te waarborgen, moeten we het land van herkomst van uw identiteitsdocument kennen.',
     searchPlaceholder: 'Zoek een land...',
     noResults: 'Geen resultaten gevonden',
   },
@@ -969,6 +1087,9 @@ const NL = {
     selfieShort: 'Selfie',
     captureRetry: 'Opnieuw proberen',
     confirm: 'Bevestigen',
+    recordingInProgress: 'Opslaan bezig',
+    confirmError: 'Er is een fout opgetreden. Neem contact op met de ondersteuning.',
+    pleaseWait: 'Gegevens worden opgeslagen',
     validationSuccess: 'Verificaties geslaagd',
     documentSaved: 'Document opgeslagen',
   },
@@ -982,13 +1103,19 @@ const NL = {
   },
   outroStep: {
     title: 'Bedankt!',
-    description:
-      'Uw documenten zijn verzonden en worden geverifieerd. U kunt deze pagina veilig sluiten.',
+    description: 'Uw documenten zijn verzonden en worden geverifieerd. U kunt deze pagina veilig sluiten.',
     submitting: 'We finaliseren de overdracht van uw documenten...',
     retry: 'Opnieuw proberen',
     close: 'Sluiten',
   },
-  common: { continue: 'Doorgaan', language: 'Taal', search: 'Zoeken...', selectLanguage: 'Taal selecteren' },
+  common: {
+    continue: 'Doorgaan',
+    language: 'Taal',
+    selectLanguage: 'Selecteer taal',
+    search: 'Zoeken',
+    progressLabel: 'voortgang',
+    stepLabel: 'Stap',
+  },
 };
 
 const DATA = {

@@ -1,9 +1,12 @@
+import { Platform } from 'react-native';
 import { parseDataleonSession } from '../models/Session';
 import { createPinnedFetch } from '../security/CertificatePinner';
 
 const WEBVIEW_VERSION = '3';
 const ALLOWED_UPLOAD_TYPES = new Set(['image/jpeg', 'image/png', 'application/pdf']);
 const WEBVIEW_RELEASE = '1';
+/** Garde-fou très large pour les vérifications (pas de coupure à 30 s). */
+const APPLY_REQUEST_TIMEOUT_MS = 5 * 60 * 1000;
 
 export class DataleonApiException extends Error {
   constructor(message, statusCode) {
@@ -89,6 +92,44 @@ export class DataleonApiService {
     };
   }
 
+  /** Plateforme d'exécution, envoyée à titre informatif (`X-Platform`). */
+  get _platform() {
+    return typeof Platform?.OS === 'string' && Platform.OS ? Platform.OS : 'unknown';
+  }
+
+  /**
+   * En-têtes de l'endpoint public de branding : ni authentification, ni jeton,
+   * ni session, seulement des en-têtes informatifs.
+   */
+  get _publicHeaders() {
+    return {
+      Accept: 'application/json',
+      'X-App-Version': this.config.appVersion,
+      'X-Platform': this._platform,
+      'X-Webview-Version': WEBVIEW_VERSION,
+      'X-Webview-Release': WEBVIEW_RELEASE,
+      ...this._accountTenantHeader,
+    };
+  }
+
+  /**
+   * Configuration publique de branding (logo, couleur principale, nom de
+   * l'application, langue) utilisée pour peindre l'écran de chargement avant
+   * tout appel authentifié.
+   */
+  async fetchChartConfig() {
+    const url = `${this.config.baseUrl}/individuals/${this.config.sessionId}/config/chart`;
+    const response = await this._fetch(url, { method: 'GET', headers: this._publicHeaders });
+
+    if (response.status !== 200) {
+      throw new DataleonApiException('Failed to fetch chart config', response.status);
+    }
+
+    const body = await response.json();
+    if (body && typeof body === 'object' && !Array.isArray(body)) return body;
+    return {};
+  }
+
   async fetchRequestConfig() {
     const url = `${this.config.baseUrl}/individuals/${this.config.sessionId}/config`;
     const response = await this._fetch(url, {
@@ -146,7 +187,11 @@ export class DataleonApiService {
         ...(params.headers ?? {}),
       },
       body: typeof params.data === 'string' ? params.data : JSON.stringify(params.data),
-    });
+      // Comme la webview (axios sans timeout) et Flutter (http sans timeout) :
+      // les vérifications globales / save-document peuvent prendre plus de 30 s
+      // côté serveur (ex. personal-data-checking ~42 s). Couper à 30 s affichait
+      // une erreur alors que le serveur travaillait encore.
+    }, APPLY_REQUEST_TIMEOUT_MS);
 
     if (response.status < 200 || response.status >= 300) {
       throw new DataleonApiException(
@@ -163,32 +208,19 @@ export class DataleonApiService {
   async sendCaptureFrame(payload) {
     const url = `${this.config.baseUrl}/individuals/${this.config.sessionId}/capture`;
 
-    const formData = new FormData();
-    formData.append('image', {
-      uri: payload.imageUri,
-      type: 'image/jpeg',
-      name: 'capture.jpg',
-    });
-    formData.append('step', payload.step);
-    formData.append('document_type', payload.document_type);
-    formData.append('document_country', payload.document_country);
-    formData.append('language', payload.language);
-    formData.append('session_id', payload.session_id);
-    formData.append('screen_w', String(payload.screen_w));
-    formData.append('screen_h', String(payload.screen_h));
-    formData.append('overlay_x', String(payload.overlay_x));
-    formData.append('overlay_y', String(payload.overlay_y));
-    formData.append('overlay_w', String(payload.overlay_w));
-    formData.append('overlay_h', String(payload.overlay_h));
-
-    const headers = { ...this._gatewayHeaders };
-    delete headers['Content-Type']; // let fetch set multipart boundary
-
+    // Aligné sur le SDK Flutter : l'image part en base64 DANS un corps JSON
+    // (champ `image`), pas en multipart/form-data. Sur mobile, l'upload de
+    // fichier multipart échoue (capture_network_error) là où le POST JSON
+    // passe. Le `payload` contient déjà `image` (base64) et tous les champs.
+    // Comme Flutter (http.Client sans timeout de requête) : pas d'abort à 30s.
+    // Un backend local lent peut mettre plusieurs dizaines de secondes à valider
+    // une image ; seul le timeout d'ÉTAPE (captureTimeoutMs) borne la capture,
+    // pas chaque requête. On aligne donc le timeout requête sur captureTimeoutMs.
     const response = await this._fetch(url, {
       method: 'POST',
-      headers,
-      body: formData,
-    });
+      headers: this._gatewayHeaders,
+      body: JSON.stringify(payload),
+    }, this.config.captureTimeoutMs);
 
     if (response.status < 200 || response.status >= 300) {
       // Contrat de l'API : une requête qu'elle ne peut pas traiter (requête
@@ -227,22 +259,55 @@ export class DataleonApiService {
     return await response.json();
   }
 
-  async uploadBytesToSignedUrl(params) {
-    // Read local file as blob, then PUT raw bytes to S3 (no FormData — S3 expects raw body)
-    const fileResp = await this._fetch(params.fileUri, {}, 60_000);
-    const blob = await fileResp.blob();
-
-    const response = await this._fetch(params.signedUrl, {
-      method: 'PUT',
-      headers: { 'Content-Type': params.contentType },
-      body: blob,
-    }, 120_000);
-
+  /** Télécharge une ressource (police du client…) et renvoie ses octets. */
+  async downloadBytes(url) {
+    const response = await this._fetch(url, { method: 'GET' }, 60_000);
     if (response.status < 200 || response.status >= 300) {
-      throw new DataleonApiException('Failed to upload file to signed url', response.status);
+      throw new DataleonApiException('Failed to download bytes', response.status);
+    }
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  async uploadBytesToSignedUrl(params) {
+    const { signedUrl, fileUri, contentType } = params;
+
+    // PUT des octets bruts vers S3 (pas de FormData). Comme Flutter (qui PUT ses
+    // octets en mémoire), on envoie le FICHIER nativement via expo-file-system
+    // `uploadAsync` (fiable sur Android/iOS). On évite fetch(file://)/blob et
+    // les data: URI (protocole `data` non supporté par le fetch natif RN).
+    // L'API legacy (uploadAsync) a été déplacée dans "expo-file-system/legacy"
+    // (le module principal la déprécie et lève une erreur). On tente le legacy
+    // d'abord, puis le module principal (anciennes versions).
+    let FileSystem = null;
+    try { FileSystem = require('expo-file-system/legacy'); } catch {}
+    if (typeof FileSystem?.uploadAsync !== 'function') {
+      try { FileSystem = require('expo-file-system'); } catch {}
     }
 
-    const { signedUrl } = params;
+    if (fileUri && typeof FileSystem?.uploadAsync === 'function') {
+      const BINARY = FileSystem.FileSystemUploadType?.BINARY_CONTENT ?? 0;
+      const result = await FileSystem.uploadAsync(signedUrl, fileUri, {
+        httpMethod: 'PUT',
+        headers: { 'Content-Type': contentType },
+        uploadType: BINARY,
+      });
+      if (result.status < 200 || result.status >= 300) {
+        throw new DataleonApiException('Failed to upload file to signed url', result.status);
+      }
+    } else {
+      // Repli (bare RN sans expo-file-system) : lecture du fichier en blob.
+      const fileResp = await this._fetch(fileUri, {}, 60_000);
+      const blob = await fileResp.blob();
+      const response = await this._fetch(signedUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': contentType },
+        body: blob,
+      }, 120_000);
+      if (response.status < 200 || response.status >= 300) {
+        throw new DataleonApiException('Failed to upload file to signed url', response.status);
+      }
+    }
+
     const expiresIndex = signedUrl.indexOf('?Expires');
     if (expiresIndex !== -1) return signedUrl.substring(0, expiresIndex);
     const queryIndex = signedUrl.indexOf('?');

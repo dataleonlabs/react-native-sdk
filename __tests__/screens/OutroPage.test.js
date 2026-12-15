@@ -114,7 +114,7 @@ describe('OutroPage', () => {
     act(() => { tree.unmount(); });
   });
 
-  it('renders with redirect enabled', async () => {
+  it('does not redirect even when redirection is configured (Flutter 2.0.6 parity)', async () => {
     const ctrl = makeMockController({
       dashboardConfiguration: {
         enableRedirection: true,
@@ -129,9 +129,9 @@ describe('OutroPage', () => {
     });
     let tree;
     act(() => { tree = renderer.create(<OutroPage controller={ctrl} />); });
-    await act(async () => { jest.advanceTimersByTime(1000); });
-    await act(async () => { jest.advanceTimersByTime(1000); });
+    await act(async () => { jest.advanceTimersByTime(10000); });
     expect(tree.toJSON()).toBeTruthy();
+    expect(require('react-native').Linking.openURL).not.toHaveBeenCalled();
     act(() => { tree.unmount(); });
   });
 

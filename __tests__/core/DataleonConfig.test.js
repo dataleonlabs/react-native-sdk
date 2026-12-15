@@ -7,16 +7,22 @@ describe('DataleonConfig', () => {
     expect(cfg.token).toBe('tok-1');
   });
 
-  it('defaults appVersion to 2.0.0', () => {
+  it('defaults customerAssetsBucket to yap-assets-customer', () => {
     const cfg = new DataleonConfig({ sessionId: 's', token: 't' });
-    expect(cfg.appVersion).toBe('2.0.0');
+    expect(cfg.customerAssetsBucket).toBe('yap-assets-customer');
+    expect(new DataleonConfig({ sessionId: 's', token: 't', customerAssetsBucket: 'b' }).customerAssetsBucket).toBe('b');
   });
 
-  it('capture loop settings default to 400 ms / 300 images / 6 min', () => {
+  it('defaults appVersion to 2.0.1', () => {
     const cfg = new DataleonConfig({ sessionId: 's', token: 't' });
-    expect(cfg.captureFrameIntervalMs).toBe(400);
+    expect(cfg.appVersion).toBe('2.0.1');
+  });
+
+  it('capture loop settings default to 0 ms / 300 images / 3 min', () => {
+    const cfg = new DataleonConfig({ sessionId: 's', token: 't' });
+    expect(cfg.captureFrameIntervalMs).toBe(0);
     expect(cfg.captureMaxAttempts).toBe(300);
-    expect(cfg.captureTimeoutMs).toBe(120000);
+    expect(cfg.captureTimeoutMs).toBe(180000);
   });
 
   it('capture loop settings can be set by the integration', () => {

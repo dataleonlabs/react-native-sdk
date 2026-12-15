@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, Linking, Platform,
+  View, Text, TouchableOpacity, StyleSheet, Platform, Animated, Easing,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { t } from '../i18n/localizations';
@@ -17,12 +17,30 @@ function docNameForPhase(phase) {
   }
 }
 
+// Barre de progression indéterminée (équivalent LinearProgressIndicator).
+function IndeterminateBar({ color, trackColor }) {
+  const anim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(anim, {
+        toValue: 1, duration: 1400, easing: Easing.inOut(Easing.cubic), useNativeDriver: false,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [anim]);
+  const left = anim.interpolate({ inputRange: [0, 1], outputRange: ['-40%', '100%'] });
+  return (
+    <View style={[styles.progressTrack, { backgroundColor: trackColor }]} testID="outro-progress">
+      <Animated.View style={[styles.progressFill, { left, width: '40%', backgroundColor: color }]} />
+    </View>
+  );
+}
+
 const OutroPage = ({ controller }) => {
   const [submitting, setSubmitting] = useState(true);
-  const [submitted, setSubmitted] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
-  const [remainingSeconds, setRemainingSeconds] = useState(null);
-  const timerRef = useRef(null);
+  const mountedRef = useRef(true);
 
   const ctrl = controller;
   const lang = ctrl.languageCode;
@@ -142,29 +160,6 @@ const OutroPage = ({ controller }) => {
     return payload;
   }, [ctrl]);
 
-  const startRedirectIfNeeded = useCallback(() => {
-    const redirectEnabled = dash.enableRedirection === true;
-    const redirectUrl = dash.configUrlRedirect;
-    const delay = dash.redirectionTime ?? 0;
-
-    if (!redirectEnabled || !redirectUrl || redirectUrl.length === 0) return;
-
-    const seconds = delay <= 0 ? 5 : delay;
-    setRemainingSeconds(seconds);
-
-    timerRef.current = setInterval(() => {
-      setRemainingSeconds((prev) => {
-        if (prev == null) return prev;
-        if (prev <= 1) {
-          if (timerRef.current) clearInterval(timerRef.current);
-          Linking.openURL(redirectUrl);
-          return null;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-  }, [dash]);
-
   const submitFinalDocuments = useCallback(async () => {
     setSubmitting(true);
     setErrorMessage(null);
@@ -172,30 +167,36 @@ const OutroPage = ({ controller }) => {
     try {
       const payload = buildFinalPayload();
       await ctrl.apiService.submitFinishedDocuments(payload);
+      if (!mountedRef.current) return;
       setSubmitting(false);
-      setSubmitted(true);
-      startRedirectIfNeeded();
     } catch (e) {
+      if (!mountedRef.current) return;
       setSubmitting(false);
       setErrorMessage(e?.message ?? String(e));
     }
-  }, [ctrl, buildFinalPayload, startRedirectIfNeeded]);
+  }, [ctrl, buildFinalPayload]);
 
+  // Comme Flutter (2.0.6) : plus de redirection automatique en fin de
+  // parcours — l'application hôte reprend la main via finish()/onResult.
   useEffect(() => {
+    mountedRef.current = true;
     submitFinalDocuments();
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
+    return () => { mountedRef.current = false; };
   }, []);
 
   return (
     <SafeAreaView style={styles.container}>
+      {/* En-tête hors du padding de la page : flèche et logo alignés comme
+          sur les autres pages (le padding de la page s'ajoutait au sien). */}
       <DataleonHeader controller={ctrl} onBack={() => ctrl.previousStep()} />
 
+      <View style={styles.content}>
       <View style={{ flex: 1 }} />
 
       <View style={[styles.iconCircle, uniformColor && { backgroundColor: buttonColor + '1F' }]}>
-        <IconCheck size={40} color={uniformColor ? buttonColor : '#059669'} />
+        <View style={[styles.checkRing, { borderColor: uniformColor ? buttonColor : '#059669' }]}>
+          <IconCheck size={24} color={uniformColor ? buttonColor : '#059669'} />
+        </View>
       </View>
       <View style={{ height: 28 }} />
       <Text style={[styles.title, ff]}>{outroTitle}</Text>
@@ -206,20 +207,15 @@ const OutroPage = ({ controller }) => {
       <View style={{ height: 24 }} />
 
       {submitting && (
-        <View style={[styles.progressTrack, uniformColor && { backgroundColor: buttonColor + '33' }]}>
-          <View style={[styles.progressFill, { width: '60%', backgroundColor: uniformColor ? buttonColor : '#3B82F6' }]} />
-        </View>
+        <IndeterminateBar
+          color={uniformColor ? buttonColor : '#3B82F6'}
+          trackColor={uniformColor ? `${buttonColor}33` : '#E5E7EB'}
+        />
       )}
 
       {!submitting && errorMessage ? (
         <Text style={[styles.errorText, ff]}>{errorMessage}</Text>
       ) : null}
-
-      {remainingSeconds != null && submitted && (
-        <Text style={[styles.redirectText, ff]}>
-          {tr('outroStep.redirect', { seconds: `${remainingSeconds}` })}
-        </Text>
-      )}
 
       <View style={{ flex: 1 }} />
 
@@ -228,6 +224,7 @@ const OutroPage = ({ controller }) => {
           style={styles.retryButton}
           onPress={submitFinalDocuments}
           activeOpacity={0.8}
+          testID="outro-retry"
         >
           <Text style={[styles.retryButtonText, ff]}>{tr('outroStep.retry')}</Text>
         </TouchableOpacity>
@@ -236,32 +233,38 @@ const OutroPage = ({ controller }) => {
       <TouchableOpacity
         style={[styles.closeButton, { backgroundColor: buttonColor, opacity: submitting ? 0.5 : 1 }]}
         onPress={() => { if (!submitting) ctrl.finish(); }}
+        disabled={submitting}
         activeOpacity={0.8}
+        testID="outro-close"
       >
         <Text style={[styles.closeButtonText, { color: buttonTextColor }, ff]}>
           {tr('outroStep.close')}
         </Text>
       </TouchableOpacity>
+      </View>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFF', paddingHorizontal: 24 },
+  container: { flex: 1, backgroundColor: '#FFF' },
+  content: { flex: 1, paddingHorizontal: 24 },
   iconCircle: {
     width: 80, height: 80, borderRadius: 40, backgroundColor: '#ECFDF5',
     alignItems: 'center', justifyContent: 'center', alignSelf: 'center',
   },
   title: {
-    fontSize: 30, fontWeight: '800', color: '#111827', textAlign: 'center', lineHeight: 36,
+    fontSize: 26, fontWeight: '900', color: '#111827', textAlign: 'center', lineHeight: 31.2,
   },
   description: { fontSize: 15, color: '#6B7280', textAlign: 'center', lineHeight: 24, paddingHorizontal: 8 },
   progressTrack: {
-    height: 6, backgroundColor: '#E5E7EB', borderRadius: 3, marginHorizontal: 20, overflow: 'hidden',
+    height: 6, backgroundColor: '#E5E7EB', borderRadius: 3, overflow: 'hidden',
   },
-  progressFill: { height: 6, backgroundColor: '#3B82F6', borderRadius: 3 },
+  progressFill: { position: 'absolute', top: 0, height: 6, backgroundColor: '#3B82F6', borderRadius: 3 },
+  checkRing: {
+    width: 40, height: 40, borderRadius: 20, borderWidth: 3, alignItems: 'center', justifyContent: 'center',
+  },
   errorText: { color: '#B91C1C', fontSize: 14, textAlign: 'center', lineHeight: 20 },
-  redirectText: { fontSize: 14, color: '#9CA3AF', textAlign: 'center', marginTop: 14 },
   retryButton: {
     height: 54, borderRadius: 8, borderWidth: 1, borderColor: '#D1D5DB',
     alignItems: 'center', justifyContent: 'center', marginBottom: 12,

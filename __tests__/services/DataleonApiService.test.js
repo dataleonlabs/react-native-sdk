@@ -72,7 +72,55 @@ describe('DataleonApiService', () => {
       expect(h.Authorization).toBe('Bearer tok');
       expect(h['X-Trax']).toBe('test-session');
       expect(h['X-Webview-Version']).toBeDefined();
-      expect(h['X-App-Version']).toBe('2.0.0');
+      expect(h['X-App-Version']).toBe('2.0.1');
+    });
+
+    it('_publicHeaders carries no auth, token or session', () => {
+      service = new DataleonApiService(makeConfig({ accountTenant: 'tenant-1' }));
+      expect(service._publicHeaders).toEqual({
+        Accept: 'application/json',
+        'X-App-Version': '2.0.1',
+        'X-Platform': 'android',
+        'X-Webview-Version': '3',
+        'X-Webview-Release': '1',
+        'X-Account-Tenant': 'tenant-1',
+      });
+    });
+  });
+
+  describe('fetchChartConfig', () => {
+    it('GETs the public /config/chart endpoint with public headers', async () => {
+      fetch.mockResolvedValueOnce({ status: 200, json: async () => ({ principalColor: '#123456' }) });
+      const result = await service.fetchChartConfig();
+      expect(result).toEqual({ principalColor: '#123456' });
+      const [url, options] = fetch.mock.calls[0];
+      expect(url).toBe('https://inference.eu-west-1.dataleon.ai/individuals/test-session/config/chart');
+      expect(options.method).toBe('GET');
+      expect(options.headers.Authorization).toBeUndefined();
+      expect(options.headers['X-Trax']).toBeUndefined();
+      expect(options.headers['X-Platform']).toBe('android');
+    });
+
+    it('returns an empty object for a non-object body', async () => {
+      fetch.mockResolvedValueOnce({ status: 200, json: async () => [1, 2] });
+      expect(await service.fetchChartConfig()).toEqual({});
+    });
+
+    it('throws on non-200', async () => {
+      fetch.mockResolvedValueOnce({ status: 404, json: async () => ({}) });
+      await expect(service.fetchChartConfig()).rejects.toThrow(DataleonApiException);
+    });
+  });
+
+  describe('downloadBytes', () => {
+    it('returns the body bytes', async () => {
+      fetch.mockResolvedValueOnce({ status: 200, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer });
+      expect(Array.from(await service.downloadBytes('https://x/font.ttf'))).toEqual([1, 2, 3]);
+    });
+
+    it('throws on failure', async () => {
+      fetch.mockResolvedValueOnce({ status: 403 });
+      await expect(service.downloadBytes('https://x/font.ttf')).rejects.toThrow(DataleonApiException);
     });
   });
 
@@ -127,6 +175,37 @@ describe('DataleonApiService', () => {
         overlay_h: 200,
       });
       expect(result.ok).toBe(true);
+    });
+
+    it('sends the payload as JSON (image base64 + identity fields) when set', async () => {
+      fetch.mockResolvedValueOnce({ status: 200, text: async () => '{}' });
+      await service.sendCaptureFrame({
+        image: 'BASE64DATA', step: 'front', document_type: 'id', document_country: 'FR',
+        enabled_document_capture: true, language: 'fr', session_id: 's', screen_w: 1, screen_h: 1,
+        overlay_x: 0, overlay_y: 0, overlay_w: 1, overlay_h: 1,
+        request_id: 'req-1', account_id: 'acc-1', workspace_id: 'ws-1', mode: 'advanced',
+      });
+      const opts = fetch.mock.calls[0][1];
+      expect(opts.headers['Content-Type']).toBe('application/json');
+      const body = JSON.parse(opts.body);
+      expect(body.image).toBe('BASE64DATA');
+      expect(body.enabled_document_capture).toBe(true);
+      expect(body.request_id).toBe('req-1');
+      expect(body.account_id).toBe('acc-1');
+      expect(body.workspace_id).toBe('ws-1');
+      expect(body.mode).toBe('advanced');
+    });
+
+    it('sends only the fields present in the payload (no field injection)', async () => {
+      fetch.mockResolvedValueOnce({ status: 200, text: async () => '{}' });
+      await service.sendCaptureFrame({
+        image: 'BASE64DATA', step: 'front', document_type: 'id', document_country: '',
+        language: 'fr', session_id: 's', screen_w: 1, screen_h: 1,
+        overlay_x: 0, overlay_y: 0, overlay_w: 1, overlay_h: 1,
+      });
+      const body = JSON.parse(fetch.mock.calls[0][1].body);
+      expect(body).not.toHaveProperty('request_id');
+      expect(body).not.toHaveProperty('mode');
     });
 
     it('throws on error status', async () => {

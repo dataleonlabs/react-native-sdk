@@ -109,8 +109,42 @@ describe('DataleonHeader', () => {
     let tree;
     act(() => { tree = renderer.create(<DataleonHeader controller={ctrl} onBack={null} />); });
     expect(tree.toJSON()).toBeTruthy();
-    const buttons = tree.root.findAllByType('TouchableOpacity');
-    expect(buttons).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'header-back' })).toHaveLength(0);
+    act(() => { tree.unmount(); });
+  });
+
+  it('renders no close button (the host app provides its own)', () => {
+    const ctrl = makeCtrl();
+    let tree;
+    act(() => { tree = renderer.create(<DataleonHeader controller={ctrl} />); });
+    // Le SDK n'impose pas de croix : chaque client ajoute la sienne.
+    expect(tree.root.findAllByProps({ testID: 'header-close' })).toHaveLength(0);
+    act(() => { tree.unmount(); });
+  });
+
+  it('hides the logo when it fails to load and shows no fallback', () => {
+    const ctrl = makeCtrl({ logoAppURL: 'https://ex.com/logo.png' });
+    let tree;
+    act(() => { tree = renderer.create(<DataleonHeader controller={ctrl} />); });
+    const img = tree.root.findAllByType('Image')[0];
+    act(() => { img.props.onError(); });
+    expect(tree.root.findAllByType('Image')).toHaveLength(0);
+    act(() => { tree.unmount(); });
+  });
+
+  it('uses the localized progress and step labels', () => {
+    const ctrl = makeMockController({
+      languageCode: 'fr',
+      dashboardConfiguration: { buttonColor: '#123456' },
+      advancedDesignConfiguration: { progressBarEnabled: true, progressBarCurrent: 1, progressBarTotal: 4 },
+    });
+    const { t } = require('../../src/i18n/localizations');
+    let tree;
+    act(() => { tree = renderer.create(<DataleonHeader controller={ctrl} />); });
+    const all = tree.root.findAllByType('Text').map((n) => [].concat(n.props.children).join(''));
+    expect(all).toContain('25%');
+    expect(all).toContain(t('fr', 'common.progressLabel'));
+    expect(all).toContain(`${t('fr', 'common.stepLabel')} 1/4`);
     act(() => { tree.unmount(); });
   });
 

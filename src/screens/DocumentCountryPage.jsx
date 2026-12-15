@@ -113,7 +113,8 @@ const DocumentCountryPage = ({ controller }) => {
   const dash = controller.dashboardConfiguration;
   const adConfig = controller.advancedDesignConfiguration ?? {};
   const uniformColor = adConfig.uniformPrincipalColor === true;
-  const buttonColor = parseColor(dash.buttonColor, '#111827');
+  const buttonColor = parseColor(dash.buttonColor, '#3B82F6');
+  const focusedBorderColor = uniformColor ? buttonColor : '#3B82F6';
   const ff = controller.customFontFamily ? { fontFamily: controller.customFontFamily } : null;
 
   const selectedDocumentType = controller.documentType;
@@ -165,9 +166,9 @@ const DocumentCountryPage = ({ controller }) => {
 
         <View style={[
           styles.searchContainer,
-          searchFocused && uniformColor && { borderColor: buttonColor },
+          searchFocused && { borderColor: focusedBorderColor, borderWidth: 1.5 },
         ]}>
-          <IconSearch size={18} color={searchFocused && uniformColor ? buttonColor : '#9CA3AF'} />
+          <IconSearch size={20} color="#9CA3AF" />
           <TextInput
             style={[styles.searchInput, ff]}
             placeholder={tr('documentCountry.searchPlaceholder')}
@@ -182,7 +183,7 @@ const DocumentCountryPage = ({ controller }) => {
         <FlatList
           data={filtered}
           keyExtractor={(item) => item}
-          ItemSeparatorComponent={() => <View style={{ height: 6 }} />}
+          ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
           renderItem={({ item }) => (
             <TouchableOpacity
               style={styles.countryRow}
@@ -192,9 +193,9 @@ const DocumentCountryPage = ({ controller }) => {
               }}
               activeOpacity={0.7}
             >
-              <Text style={{ fontSize: 18 }}>{countryFlag(item)}</Text>
+              <Text style={{ fontSize: 20, minWidth: 24 }}>{countryFlag(item)}</Text>
               <Text style={[styles.countryName, ff]}>{countryDisplayName(item)}</Text>
-              <IconChevronRight size={18} color="#9CA3AF" />
+              <IconChevronRight size={22} color="#9CA3AF" />
             </TouchableOpacity>
           )}
           ListEmptyComponent={
@@ -209,20 +210,20 @@ const DocumentCountryPage = ({ controller }) => {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#FFF' },
   content: { flex: 1, paddingHorizontal: 24, paddingTop: 8 },
-  title: { fontSize: 24, fontWeight: '800', color: '#111827', lineHeight: 31, letterSpacing: -0.3 },
-  description: { fontSize: 15, color: '#374151', lineHeight: 22, marginTop: 12 },
+  title: { fontSize: 24, fontWeight: '800', color: '#000000', lineHeight: 31 },
+  description: { fontSize: 15, color: '#000000', lineHeight: 22.5, marginTop: 12 },
   searchContainer: {
     flexDirection: 'row', alignItems: 'center', backgroundColor: '#F9FAFB',
-    borderWidth: 1, borderColor: '#E5E7EB', paddingHorizontal: 12,
+    borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 12, paddingHorizontal: 12,
     marginTop: 16, marginBottom: 16,
   },
-  searchInput: { flex: 1, fontSize: 14, paddingVertical: 10, marginLeft: 8, color: '#000' },
+  searchInput: { flex: 1, fontSize: 15, paddingVertical: 14, marginLeft: 8, color: '#000' },
   countryRow: {
     flexDirection: 'row', alignItems: 'center', backgroundColor: '#F9FAFB',
-    borderWidth: 1, borderColor: '#F3F4F6',
-    paddingHorizontal: 12, paddingVertical: 11,
+    borderWidth: 1, borderColor: '#F3F4F6', borderRadius: 12,
+    paddingHorizontal: 14, paddingVertical: 14,
   },
-  countryName: { flex: 1, fontSize: 14, color: '#111827', marginLeft: 12 },
+  countryName: { flex: 1, fontSize: 16, color: '#111827', marginLeft: 14 },
   noResults: { fontSize: 15, color: '#9CA3AF', textAlign: 'center', marginTop: 20 },
 });
 
